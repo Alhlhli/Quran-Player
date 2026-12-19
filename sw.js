@@ -7,7 +7,7 @@
    - الملفات الصوتية mp3: تقديم فوري من AUDIO_CACHE إن تم تنزيلها مسبقاً، وإلا تمرير مباشر للتدفق
 ============================================================= */
 const VERSION = 'v28';
-const APP_CACHE = 'quran-app-' + VERSION;
+const APP_CACHE = 'quran-app-v31';
 const DATA_CACHE = 'quran-data-' + VERSION;
 const IMG_CACHE = 'quran-img-' + VERSION;
 const QCF_CACHE = 'quran-qcf-' + VERSION;
@@ -18,14 +18,16 @@ const APP_ASSETS = [
   './index.html',
   './style.css',
   './script.js',
+  './mp3quran.js',
   './qcf-data.js',
+  './qcf4-data.js', './fonts/AmiriQuran-Regular.ttf', './fonts/Makkah.otf', './fonts/qcf4/QCF4_QBSML.woff2', './fonts/qcf4/QCF4_Hafs_01_W.woff2',
   './manifest.json',
   './icon.svg',
   './icon.png'
 ];
 
 const API_HOSTS = [
-  'www.mp3quran.net',
+  'api.mp3quran.net',
   'api.alquran.cloud',
   'api.quran.com',
   'api.quranpedia.net',
@@ -58,7 +60,7 @@ self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
       .then(keys => Promise.all(
-        keys.filter(k => ![APP_CACHE, DATA_CACHE, IMG_CACHE, QCF_CACHE, AUDIO_CACHE].includes(k)).map(k => caches.delete(k))
+        keys.filter(k => ['quran-app-v28','quran-app-v29','quran-app-v30'].includes(k)).map(k => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );
@@ -101,7 +103,7 @@ async function trimCache(cache, max) {
       await cache.delete(keys[0]);
       return trimCache(cache, max);
     }
-  } catch (e) {}
+  } catch {}
 }
 
 async function staleWhileRevalidate(req, cacheName) {
@@ -116,21 +118,40 @@ async function staleWhileRevalidate(req, cacheName) {
   return hit || (await fetching) || Response.error();
 }
 
+// Media elements issue byte-range requests when seeking in a downloaded file.
+async function audioRange(response, range) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (!match || response.status !== 200 || !(match[1] || match[2])) return response;
+  const blob = await response.blob();
+  const start = match[1] ? Number(match[1]) : Math.max(0, blob.size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(blob.size - 1, Number(match[2])) : blob.size - 1;
+  if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + blob.size } });
+  return new Response(blob.slice(start, end + 1), {
+    status: 206,
+    headers: {
+      'Accept-Ranges': 'bytes',
+      'Content-Range': 'bytes ' + start + '-' + end + '/' + blob.size,
+      'Content-Type': blob.type || 'audio/mpeg',
+      'Content-Length': String(end - start + 1)
+    }
+  });
+}
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
 
   let url;
-  try { url = new URL(req.url); } catch (err) { return; }
+  try { url = new URL(req.url); } catch { return; }
 
   // الملفات الصوتية: إن كانت منزّلة مسبقاً في AUDIO_CACHE نقدّمها فوراً (يدعم العمل بلا إنترنت)، وإلا يمررها المتصفح مباشرة
-  if (url.pathname.endsWith('.mp3') || url.hostname === 'download.quranicaudio.com' || url.hostname.includes('cdn.mp3quran.net')) {
+  if (url.pathname.endsWith('.mp3')) {
     e.respondWith((async () => {
       try {
         const audioCache = await caches.open(AUDIO_CACHE);
         const cachedResp = await audioCache.match(req.url, { ignoreSearch: true });
-        if (cachedResp) return cachedResp;
-      } catch (err) {}
+        if (cachedResp) return await audioRange(cachedResp, req.headers.get('range'));
+      } catch {}
       return fetch(req);
     })());
     return;
@@ -152,15 +173,15 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // خطوط المصحف والتجويد (سعة كاملة حتى 650 ملفاً لـ 604 صفحة)
+  // خطوط المصحف والتجويد (سعة كاملة حتى 1300 ملف للخطين)
   if (QCF_HOSTS.includes(url.hostname) && (/\.(woff2?|otf|ttf)$/i.test(url.pathname) || url.pathname.includes('/fonts/'))) {
-    e.respondWith(cacheFirst(req, QCF_CACHE, 650).catch(() => Response.error()));
+    e.respondWith(cacheFirst(req, QCF_CACHE, 1300).catch(() => Response.error()));
     return;
   }
 
   // خطوط جوجل والخطوط الأخرى
   if (FONT_HOSTS.includes(url.hostname) || /\.(woff2?|otf|ttf)$/i.test(url.pathname)) {
-    e.respondWith(cacheFirst(req, QCF_CACHE, 650).catch(() => Response.error()));
+    e.respondWith(cacheFirst(req, QCF_CACHE, 1300).catch(() => Response.error()));
     return;
   }
 

@@ -17,14 +17,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
-  <link rel="preconnect" href="https://www.mp3quran.net" crossorigin>
   <link rel="preconnect" href="https://api.alquran.cloud" crossorigin>
+  <link rel="preconnect" href="https://api.mp3quran.net" crossorigin>
   <link rel="preconnect" href="https://api.quran.com" crossorigin>
-  <link rel="preconnect" href="https://download.quranicaudio.com" crossorigin>
   <link rel="dns-prefetch" href="https://api.quranpedia.net">
 
   <!-- خط المصحف — تحميل مبكر بدل @import داخل CSS -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Scheherazade+New:wght@400;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Scheherazade+New:wght@400;700&display=swap">
 
   <!-- أيقونة التطبيق + PWA -->
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -102,8 +101,10 @@
               <option value="uthmani">🕌 رسم عثماني</option>
               <option value="print">📝 نص مطبوع</option>
               <option value="simple">✏️ نص عادي</option>
-              <option value="qcf">🕋 خط المصحف (QCF)</option>
+              <option value="qcf">خط المصحف · QCF4 ١٤٤١هـ</option>
               <option value="tajweed">🎨 خط التجويد الملوّن</option>
+              <option value="amiri">الأميري القرآني</option>
+              <option value="makkah">خط مكة</option>
             </select>
           </div>
           <div class="set-row">
@@ -486,6 +487,7 @@
           <div class="qp-meta" id="qpMeta"></div>
         </div>
         <div class="qp-header-actions">
+          <button id="bookOpen" hidden>عرض المصحف</button>
           <!-- أزرار تكبير وتصغير الخط الظاهرة دائماً في الجوال -->
           <div class="qp-mob-font-grp qp-mobile-only">
             <button class="qp-close qp-font-ctrl" id="qpMobFontMinus" title="تصغير خط النص" aria-label="تصغير خط النص">A−</button>
@@ -530,6 +532,8 @@
           <button class="qp-opt-btn active" id="optUthmani" onclick="setScript('uthmani')">🕌 رسم عثماني</button>
           <button class="qp-opt-btn" id="optPrint" onclick="setScript('print')">📝 نص مطبوع</button>
           <button class="qp-opt-btn" id="optSimple" onclick="setScript('simple')">✏️ نص عادي</button>
+          <button class="qp-opt-btn" id="optAmiri" onclick="setScript('amiri')">الأميري القرآني</button>
+          <button class="qp-opt-btn" id="optMakkah" onclick="setScript('makkah')">خط مكة</button>
           <button class="qp-opt-btn" id="optQcf" onclick="setScript('qcf')" title="خطوط المصحف (QCF) — رسم الآيات بخطوط المصحف المعتمدة">🕋 خط المصحف</button>
           <button class="qp-opt-btn" id="optTajweed" onclick="setScript('tajweed')" title="خط التجويد الملوّن — أحكام التجويد ملوّنة">🎨 خط التجويد</button>
           <span class="qp-qcf-chip" id="qpQcfChip" style="display:none" role="status" aria-live="polite"></span>
@@ -546,6 +550,7 @@
         <div class="qp-search" id="qpSearchBar" style="display:none">
           <input type="text" id="qpSearch" placeholder="🔍 ابحث في السورة (بدون حركات) أو برقم الآية...">
         </div>
+        <small id="wordTimingNotice" hidden></small>
         <!-- مؤشر التزامن اللحظي -->
         <div class="qp-autoscroll" id="qpAutoScroll" style="display:none">
           <div class="qp-autoscroll-dot"></div>
@@ -617,8 +622,20 @@
             </div>
           </div>
         </div>
+        <div id="bookTools" class="book-controls" hidden>
+<div class="book-group"><button id="bookOne" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3H19V21H5Z"/></svg></button><button id="bookTwo" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4H22V20H2Z M12 4V20"/></svg></button></div>
+<div class="book-group"><button id="bookX" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12H22 M7 7L2 12L7 17 M17 7L22 12L17 17"/></svg></button><button id="bookY" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2V22 M7 7L12 2L17 7 M7 17L12 22L17 17"/></svg></button></div>
+<div class="book-group"><button id="bookFit" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3V8 M16 3H21V8 M21 16V21H16 M8 21H3V16 M8 7H16V17H8Z"/></svg><span>احتواء</span></button><button id="bookWidth" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5V19 M22 5V19 M5 12H19 M8 9L5 12L8 15 M16 9L19 12L16 15"/></svg></button></div>
+<button id="bookWide" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4H22V20H2Z M9 4V20 M12 12H19 M16 9L19 12L16 15"/></svg></button>
+<button id="bookFull" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3V8 M16 3H21V8 M21 16V21H16 M8 21H3V16"/></svg></button>
+</div>
         <!-- محتوى النص -->
         <div class="qp-body" id="qpBody"></div>
+        <div id="bookNav" dir="rtl" class="book-controls" hidden>
+<button id="bookPlay" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4L20 12L7 20Z"/></svg></button><button id="bookFollow" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2V6 M12 18V22 M2 12H6 M18 12H22 M20 12A8 8 0 1 0 4 12A8 8 0 1 0 20 12 M14 12A2 2 0 1 0 10 12A2 2 0 1 0 14 12"/></svg></button>
+<button id="bookPrev" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5L16 12L9 19"/></svg></button><div class="book-number" dir="ltr"><input id="bookPage" inputmode="numeric" maxlength="3" value="1"><span id="bookTotal"></span></div><button id="bookNext" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5L8 12L15 19"/></svg></button>
+<div class="book-group"><button type="button" id="bookPlus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12H20M12 4V20"/></svg></button><button type="button" id="bookMinus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12H20"/></svg></button></div>
+</div>
         <!-- شريط تقليب الصفحات المستقلة (يظهر عند اختيار وضع الصفحات المستقلة) -->
         <div class="mushaf-nav" id="qpTextPageNav" style="display:none">
           <button class="mushaf-nav-btn" id="qpTextPrev" aria-label="الصفحة السابقة">◀</button>
@@ -1024,6 +1041,8 @@
 
   <!-- بيانات خطوط المصحف (تحميل محلي فوري يدعم الأوفلاين و file://) -->
   <script src="qcf-data.js"></script>
+  <script src="qcf4-data.js"></script>
+  <script src="mp3quran.js"></script>
   <script src="script.js"></script>
 </body>
 
