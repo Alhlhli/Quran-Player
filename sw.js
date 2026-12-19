@@ -7,7 +7,7 @@
    - الملفات الصوتية mp3: تقديم فوري من AUDIO_CACHE إن تم تنزيلها مسبقاً، وإلا تمرير مباشر للتدفق
 ============================================================= */
 const VERSION = 'v28';
-const APP_CACHE = 'quran-app-v31';
+const APP_CACHE = 'quran-app-v33';
 const DATA_CACHE = 'quran-data-' + VERSION;
 const IMG_CACHE = 'quran-img-' + VERSION;
 const QCF_CACHE = 'quran-qcf-' + VERSION;
@@ -20,7 +20,7 @@ const APP_ASSETS = [
   './script.js',
   './mp3quran.js',
   './qcf-data.js',
-  './qcf4-data.js', './fonts/AmiriQuran-Regular.ttf', './fonts/Makkah.otf', './fonts/qcf4/QCF4_QBSML.woff2', './fonts/qcf4/QCF4_Hafs_01_W.woff2',
+  './qcf4-data.js', './hafs-words.js', './fonts/AmiriQuran-Regular.ttf', './fonts/me_quran.ttf', './fonts/qcf4/QCF4_QBSML.woff2', './fonts/qcf4/QCF4_Hafs_01_W.woff2',
   './manifest.json',
   './icon.svg',
   './icon.png'
@@ -60,7 +60,7 @@ self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
       .then(keys => Promise.all(
-        keys.filter(k => ['quran-app-v28','quran-app-v29','quran-app-v30'].includes(k)).map(k => caches.delete(k))
+        keys.filter(k => ['quran-app-v28','quran-app-v29','quran-app-v30','quran-app-v31','quran-app-v32'].includes(k)).map(k => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );

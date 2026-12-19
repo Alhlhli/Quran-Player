@@ -545,6 +545,7 @@
         const m = selectedMoshaf(), n = surahs[sIdx]?.n;
         const key = m?.timed && n ? m.id + '/' + n : '';
         if (key === syncKey) return syncReady;
+        stopSyncTimer();
         syncRequest?.abort();
         syncKey = key;
         currentAyahTimestamps = [];
@@ -563,6 +564,7 @@
           wordTimes = data.rows;
           wordCounts = data.counts;
           syncAutoScrollBanner();
+          refreshSync();
           return true;
         }).catch(() => false);
         syncReady = MP3Quran.timings(m, n, 'ayah', signal).then(async rows => {
@@ -577,7 +579,7 @@
           currentAyahTimestamps = rows;
           syncAutoScrollBanner();
           renderNP();
-          if (textPanelOpen) highlightCurrentPosition();
+          refreshSync();
         }).catch(error => {
           if (syncKey === key && !controller.signal.aborted) {
             controller.abort();
@@ -1542,7 +1544,7 @@
         set('optUthmani', t.optUthmani); set('optPrint', t.optPrint);
         set('optSimple', t.optSimple); set('optQcf', t.optQcf); set('optTajweed', t.optTajweed);
         set('optAmiri', lang === 'ar' ? 'الأميري القرآني' : 'Amiri Quran');
-        set('optMakkah', lang === 'ar' ? 'خط مكة' : 'Makkah');
+        set('optMakkah', lang === 'ar' ? 'خط مكة · me_quran' : 'me_quran');
         set('optBlock', t.optBlock); set('optInline', t.optInline);
         set('qpAutoScrollLbl', t.qpAutoScrollLbl);
         const ps = $('qpSearch'); if (ps) ps.placeholder = t.qpSearchPh;
@@ -1726,12 +1728,43 @@
       audio.addEventListener('timeupdate', () => {
         updateProg();
         updateFbProgress();
-        // تمرير الآية الحالية عند فتح تبويب النص
-        if (textPanelOpen && currentQpTab === 'text' && ayahsData.length) {
-          const now = audio.currentTime;
-          if (Math.abs(now - lastHighlightTime) >= 0.1) { lastHighlightTime = now; highlightCurrentPosition(); }
-        }
+        if (!syncTimer && !syncFrame) refreshSync();
       });
+
+      // Schedule from the media clock. timeupdate alone can skip short words.
+      let syncTimer = 0, syncFrame = 0;
+      function stopSyncTimer() {
+        clearTimeout(syncTimer);
+        cancelAnimationFrame(syncFrame);
+        syncTimer = syncFrame = 0;
+      }
+      function refreshSync() {
+        stopSyncTimer();
+        if (!textPanelOpen || currentQpTab !== 'text' || !loadedSurahNum || audio.seeking) return;
+        const ms = audio.currentTime * 1000;
+        highlightCurrentPosition();
+        if (syncTimer || syncFrame || audio.paused || audio.ended || document.hidden || !currentAyahTimestamps.length) return;
+        const next = Math.min(MP3Quran.nextChange(currentAyahTimestamps,ms),
+          autoHighlight ? MP3Quran.nextChange(wordTimes,ms) : Infinity);
+        if (Number.isFinite(next)) {
+          const check = () => {
+            syncTimer = 0;
+            if (audio.currentTime * 1000 >= next) refreshSync();
+            else if (!audio.paused && !audio.seeking) syncFrame = requestAnimationFrame(check);
+          };
+          const wait = (next-audio.currentTime*1000)/audio.playbackRate;
+          syncTimer = setTimeout(check,Math.max(0,wait-40));
+        }
+      }
+      for (const event of ['playing','ratechange','pause']) audio.addEventListener(event,refreshSync);
+      audio.addEventListener('seeked', () => {
+        if (autoScrollText && loadedSurahNum === surahs[sIdx]?.n && audio.src === audioUrl()) {
+          reader.follow(findAyahAtMs(Math.floor(audio.currentTime*1000)),true);
+        }
+        refreshSync();
+      });
+      for (const event of ['waiting','seeking','emptied','ended']) audio.addEventListener(event,stopSyncTimer);
+      document.addEventListener('visibilitychange',refreshSync);
       audio.addEventListener('loadedmetadata', updateProg);
       audio.addEventListener('play', () => {
         isPlaying = true; playBtn.textContent = T[lang].pause;
@@ -1928,8 +1961,7 @@
       // إخفاء توضيح "متزامن تقريباً مع التلاوة" عند القراء المتزامنة تلاوتهم
       function syncAutoScrollBanner() {
         const notice = $('wordTimingNotice');
-        notice.hidden = !(wordTimes.length && isCurrentReciterSynced() && autoHighlight && currentLineMode === 'inline' && mushafLines &&
-          ['qcf', 'tajweed'].includes(currentScript));
+        notice.hidden = !(wordTimes.length && isCurrentReciterSynced() && autoHighlight);
         notice.textContent = lang === 'ar' ? 'توقيت الكلمات آلي وقد يخطئ' : 'Automatic word timings may be inaccurate';
         if (!qpAutoScroll) return;
         if (isCurrentReciterSynced() || !ayahsData.length || !isPlaying) {
@@ -1942,13 +1974,7 @@
       }
 
       // auto-scroll indicator visibility
-      audio.addEventListener('play', () => {
-        syncAutoScrollBanner();
-        if (autoHighlight && textPanelOpen && ayahsData.length) {
-          highlightCurrentPosition();
-        }
-      });
-      audio.addEventListener('pause', () => { syncAutoScrollBanner(); });
+      for (const event of ['play','pause']) audio.addEventListener(event,syncAutoScrollBanner);
 
       /* ============ DESKTOP INSTALL BAR ============ */
       if (dInstallBtn) dInstallBtn.onclick = async () => {
@@ -1971,7 +1997,6 @@
       let loadedSurahNum = null;
       let qpFontSize = parseInt(ls('qpFontSizeV2')) || 24;
       let scrollLock = false;
-      let lastHighlightTime = 0;
       let autoScrollText = (localStorage.getItem('autoScrollText') ?? '1') === '1';
       // تظليل الآية مع القراءة تلقائياً عند القراء المتزامنة أصواتهم (مفعل افتراضياً)
       let autoHighlight = (localStorage.getItem('autoHighlightV2') ?? '1') === '1';
@@ -2009,7 +2034,9 @@
 
       const edition1441 = window.QCF1441;
       const qcfFontName = page => edition1441.fonts[page];
-      const glyphEntry = n => currentScript === 'qcf' ? edition1441.surahs[n] : qcfData[n];
+      const textFaces = {amiri:'Amiri Quran', makkah:'me_quran'};
+      const supportsBook = () => !!textFaces[currentScript] || currentScript === 'qcf' || currentScript === 'tajweed';
+      const glyphEntry = n => currentScript === 'tajweed' ? qcfData[n] : edition1441.surahs[n];
       const tajweedFontName = page => 'QCF_Tajweed_P' + String(page).padStart(3, '0');
 
       const FONT_ENGINES = {
@@ -2387,6 +2414,7 @@
       /* ── خيارات النص ── */
       function setScript(mode) {
         currentScript = mode;
+        syncAutoScrollBanner();
         document.querySelectorAll('#optUthmani,#optPrint,#optSimple,#optAmiri,#optMakkah,#optQcf,#optTajweed').forEach(b => b.classList.remove('active'));
         const ids = { uthmani: 'optUthmani', print: 'optPrint', simple: 'optSimple', amiri:'optAmiri', makkah:'optMakkah', qcf: 'optQcf', tajweed: 'optTajweed' };
         $(ids[mode])?.classList.add('active');
@@ -2504,7 +2532,7 @@
         wireAyahClicks(loadedSurahNum);
         showTextPage(textCurrentPageIdx);
         requestAnimationFrame(calibrateMushafLines);
-        setTimeout(() => highlightCurrentPosition(), 200);
+        refreshSync();
       }
 
       /* ── تبويب الجوال ── */
@@ -2563,7 +2591,6 @@
         appLayout.classList.add('text-open');
         textViewBtn.classList.add('active');
         if (window.innerWidth <= 767) document.body.classList.add('text-open-mobile');
-        lastHighlightTime = 0;
         if (mobileTabBar) { $('mtabText')?.classList.add('active'); $('mtabPlayer')?.classList.remove('active'); }
         applyQpBarsState();
         switchQpTab('text');
@@ -2605,7 +2632,7 @@
 
         // skeleton خفيف أثناء التحميل
         const bodyEl = $('qpBody');
-        if (bodyEl) bodyEl.innerHTML = `
+        if (bodyEl && !(reader.enabled() && bodyEl.querySelector(".book-spread"))) bodyEl.innerHTML = `
     <div style="padding:20px;text-align:center;color:var(--text-soft)">
       <div class="qp-spinner" style="margin:0 auto 14px"></div>
       <div style="font-size:13px;font-weight:600">${lang === 'ar' ? 'جاري تحميل النص...' : 'Loading text...'}</div>
@@ -2734,7 +2761,7 @@
         wireAyahClicks(surahNum);
         showTextPage(0);
         requestAnimationFrame(calibrateMushafLines);
-        if (ayahs.length) setTimeout(() => highlightCurrentPosition(), 400);
+        if (ayahs.length) refreshSync();
       }
 
       /* ── رسم تبويب المعلومات ── */
@@ -2892,8 +2919,9 @@
         const isQcfLike = isQcf || isTajweed;
 
         const fontEngine = isQcfLike && FONT_ENGINES[currentScript];
-        const pageReady = p => fontEngine && fontEngine.readySet.has(fontEngine.nameFn(p));
-        const qcfReady = bookPages || isQcfLike && qcfSurahPages(surahNum).some(pageReady);
+        const textLines = isInline && mushafLines && !!textFaces[currentScript];
+        const pageReady = p => textLines || fontEngine && fontEngine.readySet.has(fontEngine.nameFn(p));
+        const qcfReady = textLines || bookPages || isQcfLike && qcfSurahPages(surahNum).some(pageReady);
         const qcfEntryMain = qcfReady && qcfData[String(surahNum)];
         const qcfWrapCls = qcfEntryMain ? (' qcf-mode' + (isTajweed ? ' tajweed-mode' : '')) : '';
 
@@ -2920,22 +2948,53 @@
 
         const attrEsc = s => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const QSP = '<span class="qsp"> </span>';
-        const plainCell = plain => ({ txt: plain, style: `font-size:${qpFontSize}px`, cls: '', data: '', marker: true });
+        const timedWord = (pos, word) => '<span data-word="' + pos + '">' + word + '</span>';
+
+        // Keep the line breaks even when an ayah starts on a new line.
+        function encodedLines(entry, n, a) {
+          const words = window.HAFS_WORDS[n][a-1];
+          const marks = entry.extra?.[a] || [];
+          let position = 0, markIndex = 0;
+          return entry.g[a-1].split('\n').map(part => Array.from(part.replace(/\s/g,'')).map(ch => {
+            if (marks[markIndex] === position) {
+              markIndex++;
+              // The Unicode text already contains sajdah signs and both parts of 15:7.
+              if (textLines) return position === 0 ? '۞' : '';
+              return entry.joined?.[a] === position ? timedWord(position,ch) : ch;
+            }
+            if (++position > words.length) {
+              return textLines ? '<span class="word-end">' + toArDigits(a) + '</span>' : ch;
+            }
+            return timedWord(position,textLines ? escHTML(words[position-1]) : ch);
+          }).filter(Boolean));
+        }
+
+        function plainCell(plain,n,a) {
+          const reference = window.HAFS_WORDS[n][a-1];
+          const parts = [];
+          let prefix = '';
+          for (const token of plain.trim().split(/\s+/)) {
+            if (/[ء-غف-يٱ]/.test(token)) parts.push(token);
+            else if (parts.length) parts[parts.length-1] += ' ' + token;
+            else prefix += token + ' ';
+          }
+          if (n === 15 && a === 7 && parts.length === reference.length+1) {
+            parts.splice(0,2,parts[0] + ' ' + parts[1]);
+          }
+          const words = parts.length === reference.length ? parts : reference;
+          const txt = escHTML(prefix) + words.map((word,i)=>timedWord(i+1,escHTML(word))).join(' ');
+          return {txt,style:'font-size:' + qpFontSize + 'px',cls:'',data:'',marker:true};
+        }
 
         const cellFor = (sNum, ayNum, ayObj) => {
-          const plain = ayObj ? pickTxtFor(sNum, ayObj) : `${lang === 'ar' ? 'آية' : 'Verse'} ${ayNum}`;
+          const plain = ayObj ? pickTxtFor(sNum, ayObj) : window.HAFS_WORDS[sNum][ayNum-1].join(' ');
           const sEntry = isQcfLike && qcfReady ? glyphEntry(sNum) : null;
-          if (!sEntry) return plainCell(plain);
-          const raw = (sEntry.g[ayNum - 1] || '').replace(/\r/g, '');
-          if (!raw.replace(/\s+/g, '')) return plainCell(plain);
           const pg = qcfPageFor(sNum, ayNum);
-          if (!pageReady(pg)) return plainCell(plain);
+          if (!sEntry || !pageReady(pg)) return plainCell(plain,sNum,ayNum);
           const fam = isTajweed ? tajweedFontName(pg) : qcfFontName(pg);
           const pgStr = String(pg).padStart(3, '0');
           const palStyle = isTajweed ? `--page-pal:--tajweed-dark-${pgStr};--tj-light-fam:'${fam}';--tj-dark-fam:'${fam}_Dark';` : '';
-          const lines = raw.split('\n').map(s => Array.from(s).filter(ch => !/\s/.test(ch)));
-          const parts = lines.map(arr => arr.join(QSP));
-          const txt = parts.filter(p => p.length).join(QSP);
+          const txt = encodedLines(sEntry,sNum,ayNum).flat().join(QSP);
           return {
             txt,
             style: `font-family:'${fam}';${palStyle}`,
@@ -3007,7 +3066,7 @@
         }
 
         const wrapModeCls = bookPages ? 'inline-mode book-spread qlines' + qcfWrapCls : isInline
-          ? (`inline-mode${qcfWrapCls}${isQcfLike && qcfEntryMain && mushafLines ? ' qlines' : ''}`)
+          ? (`inline-mode${qcfWrapCls}${qcfEntryMain && mushafLines ? ' qlines' : ''}`)
           : (`block-mode${qcfWrapCls}`);
 
         html += `<div class="qp-text-wrap ${wrapModeCls}${isPagesMode ? ' pages-mode' : ''}" id="qpInlineWrap" data-script="${currentScript}" style="--qcf-fs:${Math.round(qpFontSize * QCF_SCALE)}px">`;
@@ -3034,7 +3093,7 @@
             const segSurah = seg.surahNum;
             const isNeighbor = (segSurah !== surahNum);
             const segAyahsList = (segSurah === surahNum) ? ayahs : (surahCache[segSurah] || []);
-            const segQcfEntry = isQcfLike && qcfReady ? glyphEntry(segSurah) : null;
+            const segQcfEntry = qcfReady ? glyphEntry(segSurah) : null;
             const segTotalAyahs = (SMETA_AR[segSurah - 1]?.[0]) || (segQcfEntry?.g?.length) || segAyahsList.length || seg.endAy;
             const segSajdahs = new Set((SAJDAH_MAP[segSurah] || []).map(Number));
             const segJuzInSurah = JUZ_STARTS.filter(([sn]) => sn === segSurah);
@@ -3046,38 +3105,23 @@
               }
             }
 
-            if (isInline && isQcfLike && segQcfEntry && pageReady(pageNum) && mushafLines) {
+            if (isInline && segQcfEntry && pageReady(pageNum) && mushafLines) {
               const fam = isTajweed ? tajweedFontName(pageNum) : qcfFontName(pageNum);
               const pgStr = String(pageNum).padStart(3, '0');
               const palStyle = isTajweed ? `--page-pal:--tajweed-dark-${pgStr};--tj-light-fam:'${fam}';--tj-dark-fam:'${fam}_Dark';` : '';
-              const fontStyle = `font-family:'${fam}';${palStyle}`;
+              const fontStyle = textLines ? '' : `font-family:'${fam}';${palStyle}`;
 
               const lines = [];
               let curLine = [];
               for (let an = seg.startAy; an <= seg.endAy; an++) {
                 const ayObj = segAyahsList.find(x => x.numberInSurah === an);
                 const plain = ayObj ? pickTxtFor(segSurah, ayObj) : '';
-                const raw = (segQcfEntry.g[an - 1] || '').replace(/\r/g, '');
-                // Some QCF words have a second glyph for a pause sign.
-                const marks = segQcfEntry.extra?.[an] || [];
-                let position = 0, markIndex = 0;
-                const splits = raw.split('\n');
-                splits.forEach((part, idx) => {
-                  const glyphArr = Array.from(part).filter(ch => !/\s/.test(ch));
-                  const glyphs = glyphArr.map(ch => {
-                    if (marks[markIndex] === position) {
-                      markIndex++;
-                      if (segQcfEntry.joined?.[an] !== position) return ch;
-                    } else position++;
-                    return '<span data-word="' + position + '">' + ch + '</span>';
-                  }).join(QSP);
-                  if (idx === 0) {
-                    if (glyphs) curLine.push({ sNum: segSurah, an, glyphs, count: glyphArr.length, fontStyle, plain });
-                  } else {
-                    if (curLine.length) lines.push(curLine);
+                encodedLines(segQcfEntry,segSurah,an).forEach((tokens, idx) => {
+                  if (idx && curLine.length) {
+                    lines.push(curLine);
                     curLine = [];
-                    if (glyphs) curLine.push({ sNum: segSurah, an, glyphs, count: glyphArr.length, fontStyle, plain });
                   }
+                  if (tokens.length) curLine.push({sNum:segSurah,an,glyphs:tokens.join(QSP),count:tokens.length,fontStyle,plain});
                 });
               }
               if (curLine.length) lines.push(curLine);
@@ -3180,9 +3224,10 @@
 
       /* ── تمييز وتمرير الآية الحالية أثناء التلاوة ── */
       function highlightCurrentPosition() {
-        if (!audio.duration || !ayahsData.length) return;
+        if (!audio.duration) return;
         const container = $('qpBody');
         if (!container) return;
+        const content = $('qpTextWrap') || container;
 
         if (loadedSurahNum !== surahs[sIdx]?.n || audio.src !== audioUrl()) return;
         const ms = Math.floor(audio.currentTime * 1000);
@@ -3190,16 +3235,13 @@
         const approx = active || (!isCurrentReciterSynced() && getCurrentAyahNumber());
         if (reader.follow(approx)) return;
         const selector = `.si-ayah[data-surah="${loadedSurahNum}"][data-ayah="${active}"]`;
-        const targets = active ? container.querySelectorAll(selector) : [];
+        const targets = active ? content.querySelectorAll(selector) : [];
         const words = MP3Quran.at(wordTimes, ms);
-        const entry = glyphEntry(loadedSurahNum);
-        const marks = entry?.extra?.[active];
-        const glyphCount = entry?.g[active - 1]?.replace(/\s/g, '').length;
-        const tokens = active && wordCounts.get(active) === glyphCount - 1 - (marks?.length || 0)
+        const tokens = active && wordCounts.get(active) === window.HAFS_WORDS[loadedSurahNum][active-1]?.length
           ? words.filter(w => w.ayah === active).flatMap(w =>
-            Array.from(container.querySelectorAll(`${selector} [data-word="${w.word}"]`))) : [];
-        container.querySelectorAll('.sync-word').forEach(el => el.classList.remove('sync-word'));
-        container.querySelectorAll('.si-ayah.sync-active').forEach(el => {
+            Array.from(content.querySelectorAll(`${selector} [data-word="${w.word}"]`))) : [];
+        content.querySelectorAll('.sync-word').forEach(el => el.classList.remove('sync-word'));
+        content.querySelectorAll('.si-ayah.sync-active').forEach(el => {
           if (!autoHighlight || !el.matches(selector)) el.classList.remove('sync-active');
         });
         if (autoHighlight) {
@@ -3209,29 +3251,31 @@
         if (reader.visible() && (!isPlaying || container.scrollHeight <= container.clientHeight + 2 || !isCurrentReciterSynced())) return;
         if (isCurrentReciterSynced()) {
           const targetRow = tokens[0] || targets[0];
-          if (!targetRow || scrollLock || !autoScrollText) return;
+          if (!targetRow || !autoScrollText) return;
           if (textPageMode === 'pages') {
             const pageEl = targetRow.closest('.qp-text-page');
             if (pageEl) {
               const targetPageIdx = parseInt(pageEl.dataset.pageIdx || '0', 10);
               if (targetPageIdx !== textCurrentPageIdx) {
-                showTextPage(targetPageIdx, targetPageIdx > textCurrentPageIdx ? 'next' : 'prev');
+                showTextPage(targetPageIdx);
+                scrollLock = false;
               }
             }
           }
-          scrollLock = true;
+          if (scrollLock) return;
           const scrollEl = $('qpBody');
           if (scrollEl) {
             const elRect = targetRow.getBoundingClientRect();
             const cRect = scrollEl.getBoundingClientRect();
             const isVisible = (elRect.top >= cRect.top + 30 && elRect.bottom <= cRect.bottom - 30);
             if (!isVisible) {
+              scrollLock = true;
+              setTimeout(() => { scrollLock = false; }, 400);
               const newTop = scrollEl.scrollTop + (elRect.top - cRect.top)
                 - scrollEl.clientHeight / 2 + targetRow.offsetHeight / 2;
               scrollEl.scrollTo({ top: Math.max(0, newTop), behavior: 'smooth' });
             }
           }
-          setTimeout(() => { scrollLock = false; }, 400);
           return;
         }
 
@@ -3259,12 +3303,7 @@
         }
       }
 
-      /* ── seeked: تمرير فوري ── */
-      audio.addEventListener('seeked', () => {
-        if (textPanelOpen && ayahsData.length) { lastHighlightTime = audio.currentTime; highlightCurrentPosition(); }
-      });
 
-      /* ── معايرة وتوحيد حجم الخط لأسطر صفحات المصحف (احتواء 15 سطراً كاملاً داخل نافذة النص + استجابة التحكم اليدوي A+/A-) ── */
       function calibrateMushafLines() {
         if (reader.enabled()) return reader.size();
         const container = $('qpBody');
@@ -3352,7 +3391,6 @@
         if (textPanelOpen && sIdx !== null) {
           loadedSurahNum = null;
           ayahsData = [];
-          lastHighlightTime = 0;
           loadQuranText(surahs[sIdx].n);
         }
       }
@@ -4418,7 +4456,7 @@
           play: '🎵 التشغيل', autoPlayChange: 'تشغيل مباشر عند تغيير القارئ / السورة', speed: 'سرعة التشغيل', vol: 'مستوى الصوت', rep: 'التكرار', stop: 'إيقاف تلقائي بعد',
           misc: '🔔 الإشعارات والبيانات', notif: 'تنبيه عند انتهاء السورة / المؤقت', clear: '🗑️ مسح جميع البيانات',
           credit: '✦ تطوير وبرمجة عامر الحلحلي', creditAria: 'توثيق المطوّر',
-          scripts: ['🕌 رسم عثماني', '📝 نص مطبوع', '✏️ نص عادي', 'المصحف ١٤٤١هـ · QCF4', '🎨 خط التجويد الملوّن', 'الأميري القرآني', 'خط مكة'],
+          scripts: ['🕌 رسم عثماني', '📝 نص مطبوع', '✏️ نص عادي', 'المصحف ١٤٤١هـ · QCF4', '🎨 خط التجويد الملوّن', 'الأميري القرآني', 'خط مكة · me_quran'],
           reps: ['بدون تكرار', 'مرة واحدة', 'مرتان', 'ثلاث مرات', '∞ لا نهائي']
         },
         en: {
@@ -4437,7 +4475,7 @@
           play: '🎵 Playback', autoPlayChange: 'Direct playback on reciter/surah change', speed: 'Playback speed', vol: 'Volume', rep: 'Repeat', stop: 'Auto-stop after',
           misc: '🔔 Notifications & Data', notif: 'Alert when surah / timer ends', clear: '🗑️ Clear all data',
           credit: '✦ Designed & developed by Amer Al-Halahli', creditAria: 'Developer credit',
-          scripts: ['🕌 Uthmani', '📝 Print', '✏️ Plain', 'Mushaf 1441 AH · QCF4', '🎨 Colored Tajweed font', 'Amiri Quran', 'Makkah'],
+          scripts: ['🕌 Uthmani', '📝 Print', '✏️ Plain', 'Mushaf 1441 AH · QCF4', '🎨 Colored Tajweed font', 'Amiri Quran', 'me_quran'],
           reps: ['No repeat', 'Once', 'Twice', '3 times', '∞ Infinite']
         }
       };
@@ -4626,6 +4664,7 @@
       // تمرير النص مع التلاوة
       $('setAutoScroll').onchange = function () {
         autoScrollText = this.checked;
+        if (autoScrollText) { reader.follow(getCurrentAyahNumber(),true); refreshSync(); }
         localStorage.setItem('autoScrollText', this.checked ? '1' : '0');
       };
       // تظليل الآية مع القراءة تلقائياً عند القراء المتزامنة أصواتهم (نعم / لا)
@@ -4635,7 +4674,7 @@
         localStorage.setItem('autoHighlight', autoHighlight ? '1' : '0');
         syncAutoScrollBanner();
         if (!autoHighlight) clearSyncHighlight();
-        else if (textPanelOpen && ayahsData.length) { lastHighlightTime = audio.currentTime; highlightCurrentPosition(); }
+        refreshSync();
       };
       // أسطر المصحف: إبقاء فواصل الأسطر \n أو دمجها
       $('setMushafLines').onchange = function () {
@@ -4907,12 +4946,12 @@
 
         // 1. مهام الملفات الأساسية ونصوص الـ 114 سورة
         if (chkCore) {
-          const coreAssets = ['./', './index.html', './style.css', './script.js', './mp3quran.js', './qcf-data.js', './qcf4-data.js', './fonts/AmiriQuran-Regular.ttf', './fonts/Makkah.otf', './fonts/qcf4/QCF4_QBSML.woff2', './fonts/qcf4/QCF4_Hafs_01_W.woff2', './manifest.json', './icon.svg', './icon.png'];
+          const coreAssets = ['./', './index.html', './style.css', './script.js', './mp3quran.js', './qcf-data.js', './qcf4-data.js', './hafs-words.js', './fonts/AmiriQuran-Regular.ttf', './fonts/me_quran.ttf', './fonts/qcf4/QCF4_QBSML.woff2', './fonts/qcf4/QCF4_Hafs_01_W.woff2', './manifest.json', './icon.svg', './icon.png'];
           coreAssets.forEach(u => {
             const fn = u === './' ? 'root.html' : u.replace('./', '');
             tasks.push({
               label: lang === 'ar' ? `الملف الأساسي: ${fn}` : `Core file: ${fn}`,
-              run: sig => fetchAndStoreAsset(u, 'quran-app-v31', sig)
+              run: sig => fetchAndStoreAsset(u, 'quran-app-v33', sig)
             });
           });
           for (let sn = 1; sn <= 114; sn++) {
@@ -4949,7 +4988,7 @@
               const url = cfg.sources[0] + fn;
               tasks.push({
                 label: lang === 'ar' ? `خط ${m === 'tajweed' ? 'التجويد' : 'المصحف'} — صفحة ${pg}` : `${m.toUpperCase()} font — Page ${pg}`,
-                run: sig => fetchAndStoreAsset(url, m === 'qcf' ? 'quran-app-v31' : 'quran-qcf-v28', sig)
+                run: sig => fetchAndStoreAsset(url, m === 'qcf' ? 'quran-app-v33' : 'quran-qcf-v28', sig)
               });
             }
           });
@@ -5138,7 +5177,7 @@ const reader = (() => {
   const defaultSpread = () => (ls(spreadKey()) ?? (desktop.matches ? '2' : '1')) === '2';
   let spread = defaultSpread(), vertical = ls('bookAxis') === 'y';
   let fit = ls('bookFit') === 'width' ? 'width' : 'page', zoom = 1;
-  const enabled = () => (currentScript === 'qcf' || currentScript === 'tajweed') &&
+  const enabled = () => supportsBook() &&
     currentLineMode === 'inline' && mushafLines && mushafPageDist === 'mushaf' && textPageMode === 'pages';
   const visible = () => textPanelOpen && currentQpTab === 'text' && enabled();
   const first = () => spread ? page - (page + 1) % 2 : page;
@@ -5161,7 +5200,7 @@ const reader = (() => {
     if (!active || currentQpTab !== 'text') {
       if (loadedSurahNum) qpTitle.textContent = surahs[loadedSurahNum-1]?.name || '';
       if (!active) {
-        stage.inert = false;
+        discardPrepared();
         stage.removeAttribute('aria-busy');
         panel.classList.remove('book-wide');
         if (document.fullscreenElement === panel) document.exitFullscreen();
@@ -5210,7 +5249,7 @@ const reader = (() => {
       <footer><span>${digits(n)}</span></footer></article>`;
   }
   function banner(n,only = false) {
-    if (currentScript === 'qcf') {
+    if (currentScript !== 'tajweed') {
       const {title} = glyphEntry(n);
       return '<div class="chapter-heading"><i></i><b class="qcf-title" aria-label="' +
         escHTML(surahs[n-1].name) + '">' + title + '</b><i></i></div>' +
@@ -5219,8 +5258,9 @@ const reader = (() => {
     return (only || !qcfData[n].bannerPage ? `<div class="chapter-heading"><i></i><b>${tr('سُورَةُ ','')}${escHTML(surahs[n-1]?.name || '')}</b><i></i></div>` : '') +
       (only || n === 1 || n === 9 ? '' : '<div class="chapter-bismillah">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>');
   }
-  function size() {
-    const wrap = stage.querySelector('.book-spread');
+  const geometry = () => [stage.clientWidth,stage.clientHeight,fit,zoom].join('/');
+  function size() { layout(stage.querySelector('.book-spread')); }
+  function layout(wrap) {
     if (!wrap || !stage.clientHeight || !stage.clientWidth) return;
     const count = wrap.children.length;
     const w = (stage.clientWidth - 12) / count;
@@ -5239,7 +5279,9 @@ const reader = (() => {
     wrap.classList.remove('measuring');
     for (const {leaf,lines,widths,row,available} of readings) {
       if (!lines.length || !row) continue;
-      const fs = Math.min(row * .61, available / Math.max(...widths) * 1.14);
+      const fs = textFaces[currentScript]
+        ? row * (currentScript === 'makkah' ? .52 : .56)
+        : Math.min(row * .61, available / Math.max(...widths) * 1.14);
       leaf.style.setProperty('--row', row+'px');
       leaf.style.setProperty('--book-fs', fs+'px');
       lines.forEach((line,i) => {
@@ -5262,21 +5304,78 @@ const reader = (() => {
     }
     controls();
   }
+  // Keep one inert spread laid out, so the audio boundary only swaps visibility.
+  let prepared = null;
+  function discardPrepared() {
+    prepared?.root.remove();
+    prepared = null;
+  }
+  const spreadKeyFor = (list,n) => [currentScript,lang,n,...list].join('/');
+  async function buildSpread(list,n,valid) {
+    const mode = currentScript;
+    const fonts = textFaces[mode]
+      ? [document.fonts.load('28px "' + textFaces[mode] + '"','بِسْمِ')]
+      : list.map(p => ensurePageFont(mode,p));
+    if (mode !== 'tajweed') fonts.push(ensurePageFont('qcf',1), document.fonts.load('24px QCF4_QBSML'));
+    await Promise.all(fonts);
+    if (!valid()) return null;
+    const root = document.createElement('div');
+    root.id = 'qpTextWrap';
+    root.innerHTML = renderAyahsHTML(n,ayahsData,list);
+    return root;
+  }
+  function prepareNext(list,n,id) {
+    const next = list.map(p=>p+list.length);
+    if (!autoScrollText || next.at(-1)>604 || !visible()) return;
+    const key = spreadKeyFor(next,n);
+    const valid = () => request === id && visible() && key === spreadKeyFor(next,loadedSurahNum);
+    setTimeout(async () => {
+      if (!valid()) return;
+      try {
+        const root = await buildSpread(next,n,valid);
+        if (!root || !valid()) return;
+        const wrap = root.firstElementChild;
+        const dimensions = geometry();
+        root.removeAttribute('id');
+        wrap.removeAttribute('id');
+        wrap.classList.add('book-preview');
+        root.classList.add('book-buffer');
+        root.inert = true;
+        stage.append(root);
+        try {
+          layout(wrap);
+          prepared = {key,root,dimensions};
+        } finally {
+          if (!prepared) root.remove();
+        }
+      } catch { /* A failed preload is retried on navigation. */ }
+    },0);
+  }
   async function draw(direction = 0) {
     controls();
     if (!enabled() || !loadedSurahNum) return;
     const id = ++request, mode = currentScript, list = pages(), n = loadedSurahNum;
-    if (stage.querySelector('.book-spread')) stage.inert = true;
-    stage.setAttribute('aria-busy','true');
+    const ready = prepared?.key === spreadKeyFor(list,n) ? prepared.root : null;
+    const measured = ready && prepared.dimensions === geometry();
+    if (ready) prepared = null;
+    else {
+      discardPrepared();
+      stage.setAttribute('aria-busy','true');
+    }
     const valid = () => request === id && enabled() && mode === currentScript && n === loadedSurahNum;
     try {
-      const fonts = list.map(p => ensurePageFont(mode,p));
-      if (mode === 'qcf') fonts.push(ensurePageFont('qcf',1), document.fonts.load('24px QCF4_QBSML'));
-      await Promise.all(fonts);
-      if (!valid()) return;
-      stage.innerHTML = '<div id="qpTextWrap">' + renderAyahsHTML(n,ayahsData,list) + '</div>';
+      const root = ready || await buildSpread(list,n,valid);
+      if (!valid() || !root) return;
+      if (ready) {
+        stage.querySelector('#qpTextWrap')?.remove();
+        root.id = 'qpTextWrap';
+        root.classList.remove('book-buffer');
+        root.inert = false;
+        root.firstElementChild.id = 'qpInlineWrap';
+        root.firstElementChild.classList.remove('book-preview');
+      } else stage.replaceChildren(root);
       wireAyahClicks(n);
-      size();
+      if (!measured) size();
       stage.scrollTop = 0;
       stage.scrollLeft = 0;
       const wrap = $('qpInlineWrap');
@@ -5284,8 +5383,9 @@ const reader = (() => {
         wrap.animate([{opacity:.45,transform:'translate'+(vertical?'Y':'X')+'('+(vertical?1:-1)*direction*23+'px)'},{opacity:1,transform:'none'}],{duration:180});
       }
       setQcfChip('ready');
-      highlightCurrentPosition();
+      refreshSync();
       markSearch();
+      prepareNext(list,n,id);
     } catch (error) {
       if (!valid()) return;
       console.warn('Mushaf page',error);
@@ -5293,14 +5393,14 @@ const reader = (() => {
       $('bookRetry').onclick = () => draw();
       $('bookPlain').onclick = () => setScript('uthmani');
     } finally {
-      if (id === request) { stage.inert = false; stage.removeAttribute('aria-busy'); }
+      if (id === request) stage.removeAttribute('aria-busy');
     }
   }
-  function go(n) {
+  function go(n, automatic = false) {
     if (!Number.isInteger(n) || n<1 || n>604) { controls(); return; }
     const before = first();
     page = n;
-    if (before !== first()) draw(Math.sign(first()-before));
+    if (before !== first()) draw(automatic ? 0 : Math.sign(first()-before));
     else controls();
   }
   function turn(d) { go(first() + d * (spread?2:1)); }
@@ -5309,7 +5409,10 @@ const reader = (() => {
     const next = qcfPageFor(loadedSurahNum,a);
     if (!force && (next === lastAudioPage || !isPlaying)) return false;
     lastAudioPage = next;
-    if (!pages().includes(next) && (force || (autoScrollText && isPlaying))) { go(next); return true; }
+    if (force || autoScrollText) {
+      if (!pages().includes(next)) { go(next,true); return true; }
+      page = next;
+    }
     return false;
   }
   function query() {
@@ -5320,7 +5423,7 @@ const reader = (() => {
   }
   function markSearch() {
     const hits = query();
-    stage.querySelectorAll('.si-ayah').forEach(el => el.classList.toggle('book-hit',
+    stage.querySelectorAll('#qpTextWrap .si-ayah').forEach(el => el.classList.toggle('book-hit',
       +el.dataset.surah === loadedSurahNum && hits.includes(+el.dataset.ayah)));
   }
   function search() {
@@ -5351,7 +5454,7 @@ const reader = (() => {
     lsSave('textPageMode',textPageMode);
     $('optBlock').classList.remove('active');
     $('optInline').classList.add('active');
-    const mode = currentScript === 'tajweed' ? 'tajweed':'qcf';
+    const mode = supportsBook() ? currentScript : 'qcf';
     lsSave('defaultScript',mode);
     setScript(mode);
   };
@@ -5360,6 +5463,7 @@ const reader = (() => {
     if (visible()) draw();
   });
   for (const id of ['bookOne','bookTwo']) $(id).onclick = () => {
+    if (pages().includes(lastAudioPage) && autoScrollText && isPlaying) page = lastAudioPage;
     spread = id === 'bookTwo'; lsSave(spreadKey(),spread?'2':'1'); zoom = 1; draw();
   };
   for (const id of ['bookX','bookY']) $(id).onclick = () => {

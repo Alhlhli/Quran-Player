@@ -104,7 +104,7 @@
               <option value="qcf">خط المصحف · QCF4 ١٤٤١هـ</option>
               <option value="tajweed">🎨 خط التجويد الملوّن</option>
               <option value="amiri">الأميري القرآني</option>
-              <option value="makkah">خط مكة</option>
+              <option value="makkah">خط مكة · me_quran</option>
             </select>
           </div>
           <div class="set-row">
@@ -533,7 +533,7 @@
           <button class="qp-opt-btn" id="optPrint" onclick="setScript('print')">📝 نص مطبوع</button>
           <button class="qp-opt-btn" id="optSimple" onclick="setScript('simple')">✏️ نص عادي</button>
           <button class="qp-opt-btn" id="optAmiri" onclick="setScript('amiri')">الأميري القرآني</button>
-          <button class="qp-opt-btn" id="optMakkah" onclick="setScript('makkah')">خط مكة</button>
+          <button class="qp-opt-btn" id="optMakkah" onclick="setScript('makkah')">خط مكة · me_quran</button>
           <button class="qp-opt-btn" id="optQcf" onclick="setScript('qcf')" title="خطوط المصحف (QCF) — رسم الآيات بخطوط المصحف المعتمدة">🕋 خط المصحف</button>
           <button class="qp-opt-btn" id="optTajweed" onclick="setScript('tajweed')" title="خط التجويد الملوّن — أحكام التجويد ملوّنة">🎨 خط التجويد</button>
           <span class="qp-qcf-chip" id="qpQcfChip" style="display:none" role="status" aria-live="polite"></span>
@@ -1042,6 +1042,7 @@
   <!-- بيانات خطوط المصحف (تحميل محلي فوري يدعم الأوفلاين و file://) -->
   <script src="qcf-data.js"></script>
   <script src="qcf4-data.js"></script>
+  <script src="hafs-words.js"></script>
   <script src="mp3quran.js"></script>
   <script src="script.js"></script>
 </body>

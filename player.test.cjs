@@ -37,6 +37,8 @@ test('Pauses, overlapping words, repeated occurrences, and exclusive end times',
   assert.equal(counts.get(1),2);
   for (const [ms, expected] of [[0,''],[100,'1'],[170,'21'],[200,'1'],[220,''],[300,'1'],[400,'']])
     assert.equal(api.at(rows,ms).map(t=>t.word).join(''),expected);
+  for (const [ms,next] of [[0,100],[100,150],[170,200],[200,220],[220,300],[300,400],[400,Infinity]])
+    assert.equal(api.nextChange(rows,ms),next);
 });
 
 test('Rejects a mismatched surah and excludes the introduction from ayah numbering', async () => {
@@ -116,8 +118,8 @@ test('Printed page rows include the surah heading and basmalah in their own slot
 
 
 test('1441 AH Hafs text, page fonts, headings, lines and timed word positions agree', () => {
-  const {QCF_DATA, QCF1441} = vm.runInNewContext(
-    source('qcf-data.js') + '\n' + source('qcf4-data.js') + '\nwindow', {window:{}});
+  const {QCF_DATA, QCF1441, HAFS_WORDS} = vm.runInNewContext(
+    source('qcf-data.js') + '\n' + source('qcf4-data.js') + source('hafs-words.js') + '\nwindow', {window:{}});
   const groups = new Set(QCF1441.fonts.slice(1));
   assert.equal(groups.size,47);
   const fonts = [...groups].map(name => 'qcf4/'+name+'_W.woff2');
@@ -140,7 +142,58 @@ test('1441 AH Hafs text, page fonts, headings, lines and timed word positions ag
       rows[page] += lines.length;
     }
     const count = (e,i) => e.g[i].replace(/\s/g,'').length - (e.extra?.[i+1]?.length || 0);
-    entry.g.forEach((_,i)=>assert.equal(count(entry,i),count(ref,i),n+':'+(i+1)));
+    assert.equal(HAFS_WORDS[n].length,entry.g.length);
+    entry.g.forEach((_,i)=>{
+      const key = n+':'+(i+1);
+      assert.equal(count(entry,i),count(ref,i),key);
+      assert.equal(HAFS_WORDS[n][i].length,count(entry,i)-1,key);
+      assert.ok(HAFS_WORDS[n][i].every(word=>/[ء-غف-يٱ]/.test(word)),key);
+    });
   }
   for(let p=1;p<=604;p++) assert.equal(rows[p],p<=2?8:15,'1441 AH page '+p);
+});
+
+
+test('Saad al-Ghamdi r1 timings cover Hafs word positions and page starts', {
+  skip: !process.env.LIVE_QURAN
+}, async t => {
+  const {HAFS_WORDS,QCF_DATA} = vm.runInNewContext(
+    source('hafs-words.js') + source('qcf-data.js') + '\nwindow', {window:{}});
+  const api = client(fetch);
+  const recording = {id:'saad-ghamdi/r1'};
+  const missing = [];
+  let chapter = 0, occurrences = 0;
+  await Promise.all(Array.from({length:2},async () => {
+    while (chapter < 114) {
+      const n = ++chapter;
+      const [ayahs,{rows,counts,edition}] = await Promise.all(
+        ['ayah','word'].map(kind=>api.timings(recording,n,kind,AbortSignal.timeout(30000))));
+      assert.equal(edition,'hafs');
+      const seen = new Set();
+      for (const row of rows) {
+        const {ayah,word,timestamp_from:start,timestamp_to:end} = row;
+        assert.ok(HAFS_WORDS[n][ayah-1]?.[word-1]);
+        assert.ok(api.at(rows,start).includes(row));
+        assert.ok(!api.at(rows,end).includes(row));
+        assert.ok(api.at(ayahs,start).some(a=>a.ayah===ayah && a.timestamp_to>=end));
+        assert.ok(api.nextChange(rows,start)<=end);
+        seen.add(ayah+':'+word);
+      }
+      occurrences += rows.length;
+      HAFS_WORDS[n].forEach((words,i)=>{
+        assert.equal(counts.get(i+1),words.length);
+        words.forEach((_,j)=>{
+          if (!seen.has((i+1)+':'+(j+1))) missing.push([n,i+1,j+1].join(':'));
+        });
+      });
+      for (const [a] of QCF_DATA[n].p) {
+        const first = rows.find(row=>row.ayah===a);
+        assert.ok(first);
+        assert.equal(api.at(ayahs,first.timestamp_from)[0].ayah,a);
+      }
+    }
+  }));
+  t.diagnostic(occurrences+' word intervals. Missing positions: '+missing.join(', '));
+  // The source currently omits the first word of 40:42. Accept an upstream correction.
+  assert.deepEqual(missing.filter(position=>position!=='40:42:1'),[]);
 });

@@ -78,13 +78,29 @@ const MP3Quran = (() => {
     return { rows: intervals(data.words, true), edition: data.text.edition, counts };
   }
 
-  function at(rows, ms) {
+  function after(rows, ms) {
     let lo = 0, hi = rows.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
       if (rows[mid].timestamp_from <= ms) lo = mid + 1;
       else hi = mid;
     }
+    return lo;
+  }
+
+  // A pause, an overlap ending, or a new occurrence can all change the highlight.
+  function nextChange(rows, ms) {
+    let i = after(rows, ms);
+    let next = rows[i]?.timestamp_from ?? Infinity;
+    while (i && rows[i-1].until > ms) {
+      const end = rows[--i].timestamp_to;
+      if (end > ms) next = Math.min(next,end);
+    }
+    return next;
+  }
+
+  function at(rows, ms) {
+    let lo = after(rows, ms);
     const active = [];
     while (lo && rows[lo-1].until > ms) {
       const row = rows[--lo];
@@ -106,5 +122,5 @@ const MP3Quran = (() => {
     });
   }
 
-  return { catalogue, audioUrl, endpoint, timings, at, text, textUrl };
+  return { catalogue, audioUrl, endpoint, timings, at, nextChange, text, textUrl };
 })();

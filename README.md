@@ -146,7 +146,8 @@
 | :--- | :--- | :--- |
 | **مصحف المدينة ١٤٤١هـ** | [quran-qcf4 1.1.0](https://www.npmjs.com/package/quran-qcf4/v/1.1.0) | خطوط حفص الـ٤٧ وخط عناوين السور وبيانات ترتيب السطور والرموز في qcf4-data.js. |
 | **الأميري القرآني** | [Amiri Quran](https://github.com/google/fonts/tree/main/ofl/amiriquran) | ترخيص OFL مرفق في fonts/Amiri-OFL.txt. |
-| **خط مكة** | [Makkah](https://xfontat.com/font/makkah) | الخط مخصص لعرض النص، وترخيص إعادة توزيعه تجاريًا غير موثق لدى المصدر. |
+| **خط مكة · me_quran** | [Meor Ridzuan](https://tanzil.net/docs/me_quran_font) | للاستخدام غير التجاري، ويتطلب الاستخدام الآخر التواصل مع صاحب الخط. |
+| **كلمات المصحف** | [Quran.com](https://api.quran.com/api/v4/quran/verses/uthmani) | النص العثماني بعلامات الوقف، مرتبط بمواضع كلمات حفص في MP3Quran v4 وتوزيع سطور ١٤٤١هـ في الأميري ومكة. |
 | **خط التجويد الملوّن (QCF V4 Tajweed)** | `YaseenDotDev/quran-qcf-v4`<br/>عبر `cdn.jsdelivr.net` و `raw.githubusercontent.com` | خطوط المصحف الملوّنة بتقنية `COLR/CPAL` (`p1.ttf` حتى `p604.ttf`) لتلوين أحكام التجويد مع دعم تبديل الباليت في الوضع الداكن. |
 | **Google Fonts** | `https://fonts.googleapis.com`<br/>`https://fonts.gstatic.com` | خط **Amiri Quran** وخط **Scheherazade New** لعرض الرسم العثماني والنص القرآني والبسملة وعناوين السور. |
 
@@ -185,6 +186,7 @@ Quran-Player/
 ├── style.css                # نظام التصميم والسمات وتخصيصات العرض الموسّع للجوال
 ├── qcf-data.js              # خريطة الصفحات المشتركة ورموز التجويد الملوّن
 ├── qcf4-data.js             # رموز حفص وتوزيع سطور طبعة ١٤٤١هـ
+├── hafs-words.js            # كلمات النص العثماني حسب مواضع التلاوة
 ├── fonts/                   # الأميري القرآني ومكة وملفات QCF4
 ├── manifest.json            # تعريف تطبيق الويب التقدمي (PWA) والاختصارات
 ├── sw.js                    # Service Worker — إدارة الكاش والعمل دون اتصال (v24)
@@ -238,7 +240,7 @@ python3 -m http.server 8000
 
 ## فحص التزامن وصفحات المصحف
 
-شغّل `node --test player.test.cjs` باستخدام Node.js 20 أو أحدث. لا تحتاج الاختبارات المحلية إلى اتصال. لتفعيل اختبار مطابقة عدد الكلمات مع النص الحي للسور الـ114 في PowerShell، شغّل `$env:LIVE_QURAN='1'` قبل الاختبار.
+شغّل `node --test player.test.cjs` باستخدام Node.js 20 أو أحدث. لا تحتاج الاختبارات المحلية إلى اتصال. لفحص النص الحي وتوقيتات سعد الغامدي في السور الـ١١٤، بما يشمل التكرار وحدود الآيات وبدايات الصفحات، في PowerShell شغّل `$env:LIVE_QURAN='1'` قبل الاختبار.
 
 يتضمن `qcf-data.js` بيانات مواضع الرموز الإضافية في `extra`. يدل الصفر على رمز يسبق الكلمة الأولى، وتدل بقية الأعداد على موضع الكلمة التي يليها الرمز. يحدّد `joined` الكلمة التي يمتد تمييزها لأكثر من رمز. استُخدمت بيانات الكلمات من [Quran.com](https://api.quran.com/api/v4/verses/by_key/4:1?words=true&word_fields=code_v2) لمطابقة رموز الخط، و[نص حفص من MP3Quran](https://api.mp3quran.net/v4/surahs/4/text) للتحقق من عدد الكلمات. تأتي التوقيتات من MP3Quran فقط.
 
