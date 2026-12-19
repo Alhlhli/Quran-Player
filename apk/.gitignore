@@ -2,3 +2,7 @@ app/src/main/assets/reader/
 .gradle/
 **/build/
 local.properties
+*.keystore
+*.p12
+*.jks
+*.dpapi
