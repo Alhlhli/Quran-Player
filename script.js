@@ -4951,7 +4951,7 @@
             const fn = u === './' ? 'root.html' : u.replace('./', '');
             tasks.push({
               label: lang === 'ar' ? `الملف الأساسي: ${fn}` : `Core file: ${fn}`,
-              run: sig => fetchAndStoreAsset(u, 'quran-app-v33', sig)
+              run: sig => fetchAndStoreAsset(u, 'quran-app-v34', sig)
             });
           });
           for (let sn = 1; sn <= 114; sn++) {
@@ -4988,7 +4988,7 @@
               const url = cfg.sources[0] + fn;
               tasks.push({
                 label: lang === 'ar' ? `خط ${m === 'tajweed' ? 'التجويد' : 'المصحف'} — صفحة ${pg}` : `${m.toUpperCase()} font — Page ${pg}`,
-                run: sig => fetchAndStoreAsset(url, m === 'qcf' ? 'quran-app-v33' : 'quran-qcf-v28', sig)
+                run: sig => fetchAndStoreAsset(url, m === 'qcf' ? 'quran-app-v34' : 'quran-qcf-v28', sig)
               });
             }
           });

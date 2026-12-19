@@ -32,7 +32,7 @@ public class NativeNetAndCache {
 
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(4);
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
-    private static final Map<String, Typeface> TYPEFACE_MEM_CACHE = new HashMap<>();
+    private static final android.util.LruCache<String, Typeface> TYPEFACE_MEM_CACHE = new android.util.LruCache<>(10);
 
     public interface Callback<T> {
         void onResult(T result);
@@ -161,96 +161,88 @@ public class NativeNetAndCache {
         return new String(readFileBytes(f), StandardCharsets.UTF_8);
     }
 
-    // Fetch Reciters from mp3quran API + merge with Precision Reciters
-    public static void loadReciters(Context ctx, boolean isAr, Callback<List<QuranData.ReciterItem>> cb) {
+    private static final String API = "https://api.mp3quran.net/v4/";
+
+    public static void loadReciters(Context ctx, boolean ar, Callback<List<QuranData.ReciterItem>> cb) {
         runBg(() -> {
-            List<QuranData.ReciterItem> prec = QuranData.getPrecisionReciters(isAr);
-            String langKey = isAr ? "ar" : "en";
-            String apiUrl = isAr
-                ? "https://www.mp3quran.net/api/v3/reciters?language=ar"
-                : "https://www.mp3quran.net/api/v3/reciters?language=eng";
-            String jsonStr = fetchStringCached(ctx, "api", "reciters_" + langKey + ".json", apiUrl, false);
-            List<QuranData.ReciterItem> combined = new ArrayList<>(prec);
-            if (jsonStr != null) {
-                try {
-                    JSONObject root = new JSONObject(jsonStr);
-                    JSONArray arr = root.optJSONArray("reciters");
-                    if (arr != null) {
-                        for (int i = 0; i < arr.length(); i++) {
-                            JSONObject ro = arr.optJSONObject(i);
-                            if (ro == null) continue;
-                            String id = String.valueOf(ro.opt("id"));
-                            String name = ro.optString("name", "");
-                            if (name.isEmpty()) continue;
-                            JSONArray mArr = ro.optJSONArray("moshaf");
-                            List<QuranData.MoshafItem> moshafs = new ArrayList<>();
-                            if (mArr != null) {
-                                for (int j = 0; j < mArr.length(); j++) {
-                                    JSONObject mo = mArr.optJSONObject(j);
-                                    if (mo == null) continue;
-                                    moshafs.add(new QuranData.MoshafItem(
-                                        String.valueOf(mo.opt("id")),
-                                        mo.optString("name", ""),
-                                        mo.optString("server", ""),
-                                        mo.optString("surah_list", ""),
-                                        false,
-                                        0
-                                    ));
-                                }
-                            }
-                            if (!moshafs.isEmpty()) {
-                                combined.add(new QuranData.ReciterItem(id, name, name, false, 0, null, moshafs));
-                            }
-                        }
+            Map<String,QuranData.ReciterItem> groups=new java.util.LinkedHashMap<>();
+            String locale=ar?"ar":"en";
+            String url=API+"recitations?limit=200&locale="+locale;
+            java.util.Set<String> visited=new java.util.HashSet<>();
+            try {
+                while (url.startsWith(API+"recitations?") && visited.add(url)) {
+                    String body=fetchStringCached(ctx,"catalogue","v4_"+sha1(url)+".json",url,true);
+                    if (body==null) break;
+                    JSONObject response=new JSONObject(body);
+                    JSONArray records=response.getJSONArray("data");
+                    for(int i=0;i<records.length();i++) {
+                        JSONObject item=records.getJSONObject(i), rec=item.getJSONObject("reciter");
+                        JSONObject audio=item.optJSONObject("audio");
+                        if(audio==null || audio.optJSONObject("files")==null) continue;
+                        String file=audio.getJSONObject("files").optString("original","");
+                        if(!file.contains("{surah:03d}")) continue;
+                        String template=new URL(new URL(audio.getString("base")),file).toString();
+                        JSONArray covered=item.getJSONObject("coverage").getJSONArray("surahs");
+                        if(!template.startsWith("https://") || covered.length()==0) continue;
+                        String code=rec.getString("code"), id=item.getString("code");
+                        JSONArray readings=item.getJSONArray("riwayahs");
+                        boolean hafs=readings.length()==1 && "hafs_an_asim".equals(readings.getJSONObject(0).optString("code"));
+                        String label=readings.length()>0?readings.getJSONObject(0).optString("name"):"";
+                        QuranData.ReciterItem r=groups.get(code);
+                        if(r==null) { r=new QuranData.ReciterItem(code,rec.getString("name")); groups.put(code,r); }
+                        r.moshafs.add(new QuranData.MoshafItem(id,label+" · "+id.substring(id.lastIndexOf('/')+1),
+                            template,covered.join(","),item.optBoolean("has_ayah_timings"),hafs));
                     }
-                } catch (Exception ignored) {}
-            }
-            runUi(() -> cb.onResult(combined));
+                    JSONObject links=response.optJSONObject("links");
+                    String next=links==null?"":links.optString("next","");
+                    if(next.isEmpty() || "null".equals(next)) break;
+                    url=new URL(new URL(API),next).toString();
+                }
+            } catch(Exception e) { android.util.Log.w("Quran","Catalogue unavailable",e); }
+            if(!groups.containsKey("saad-ghamdi")) groups.put("saad-ghamdi",QuranData.defaultReader(ar));
+            runUi(()->cb.onResult(new ArrayList<>(groups.values())));
         });
     }
 
-    // Fetch Precision Audio URL & Ayah Timings
-    public static class PrecisionAudioResult {
-        public final String audioUrl;
-        public final List<QuranData.AyahTiming> timings;
-        public PrecisionAudioResult(String audioUrl, List<QuranData.AyahTiming> timings) {
-            this.audioUrl = audioUrl;
-            this.timings = timings;
-        }
-    }
-
-    public static PrecisionAudioResult fetchPrecisionAudioSync(Context ctx, int qid, int surahNum) {
-        if (qid == 8) {
-            String pad3 = String.format(java.util.Locale.US, "%03d", surahNum);
-            return new PrecisionAudioResult("https://cdn.mp3quran.net/audio/muhammad-minshawi/r2/" + pad3 + ".mp3", new ArrayList<>());
-        }
-        String key = "timings_" + qid + "_" + surahNum + ".json";
-        String url = "https://api.quran.com/api/v4/chapter_recitations/" + qid + "/" + surahNum + "?segments=true";
-        String jsonStr = fetchStringCached(ctx, "timings", key, url, false);
-        if (jsonStr == null) return null;
+    public static List<QuranData.AyahTiming> timings(Context ctx,QuranData.MoshafItem m,int n,boolean words) {
+        List<QuranData.AyahTiming> result=new ArrayList<>();
+        if(!m.timed) return result;
+        String url=API+"recitations/"+m.id+"/surahs/"+n+(words?"/word-timings?include=text":"/ayah-timings");
         try {
-            JSONObject root = new JSONObject(jsonStr);
-            JSONObject af = root.optJSONObject("audio_file");
-            if (af == null) return null;
-            String audioUrl = af.optString("audio_url", "").replaceAll("([^:])//+", "$1/");
-            List<QuranData.AyahTiming> timings = new ArrayList<>();
-            JSONArray tsArr = af.optJSONArray("timestamps");
-            if (tsArr != null) {
-                for (int i = 0; i < tsArr.length(); i++) {
-                    JSONObject t = tsArr.optJSONObject(i);
-                    if (t == null) continue;
-                    String vk = t.optString("verse_key", "");
-                    String[] parts = vk.split(":");
-                    int ay = parts.length > 1 ? Integer.parseInt(parts[1]) : (i + 1);
-                    long from = t.optLong("timestamp_from", 0);
-                    long to = t.optLong("timestamp_to", 0);
-                    timings.add(new QuranData.AyahTiming(surahNum, ay, from, to));
+            String body=fetchStringCached(ctx,"timings",sha1(url)+".json",url,false);
+            if(body==null) return result;
+            JSONObject data=new JSONObject(body).getJSONObject("data");
+            if(data.getInt("surah")!=n) return result;
+            int[] counts=new int[QuranData.AYAH_COUNTS[n-1]+1];
+            if(words) {
+                JSONObject text=data.getJSONObject("text");
+                if(!"hafs".equals(text.getString("edition"))) return result;
+                JSONArray verses=text.getJSONArray("ayahs");
+                JSONObject ref=QuranData.getQcfData(ctx).getJSONObject(String.valueOf(n));
+                JSONArray lengths=ref.getJSONArray("counts");
+                for(int i=0;i<verses.length();i++){
+                    JSONArray v=verses.getJSONArray(i);
+                    int a=v.getInt(0);
+                    int length=lengths.getInt(a-1);
+                    if(v.getJSONArray(1).length()==length) counts[a]=length;
                 }
             }
-            return new PrecisionAudioResult(audioUrl, timings);
-        } catch (Exception e) {
-            return null;
+            JSONArray rows=data.getJSONArray(words?"words":"ayahs");
+            for(int i=0;i<rows.length();i++){
+                JSONArray row=rows.getJSONArray(i);
+                int a=row.getInt(0), w=words?row.getInt(1):0;
+                int start=row.getInt(words?2:1), end=row.getInt(words?3:2);
+                if(a<=0 || a>=counts.length || start<0 || end<=start || (words && (w<=0 || w>counts[a]))) continue;
+                result.add(new QuranData.AyahTiming(a,w,start,end));
+            }
+            java.util.Collections.sort(result,(a,b)->Integer.compare(a.fromMs,b.fromMs));
+            int until=0;
+            for(QuranData.AyahTiming t:result) t.until=until=Math.max(until,t.toMs);
+        } catch(Exception e) {
+            result.clear();
+            android.util.Log.w("Quran","Invalid timing response",e);
         }
+        return result;
     }
 
     public static File getCachedAudioFileIfPresent(Context ctx, String audioUrl) {
@@ -268,67 +260,6 @@ public class NativeNetAndCache {
         return f;
     }
 
-    // Fetch Surah Verses (Uthmani, Print, Simple)
-    public static class AyahTextItem {
-        public final int numberInSurah;
-        public final String uthmani;
-        public final String print;
-        public final String simple;
-
-        public AyahTextItem(int numberInSurah, String uthmani, String print, String simple) {
-            this.numberInSurah = numberInSurah;
-            this.uthmani = uthmani;
-            this.print = print;
-            this.simple = simple;
-        }
-    }
-
-    public static List<AyahTextItem> fetchSurahTextSync(Context ctx, int surahNum) {
-        String keyU = "surah_" + surahNum + "_uthmani.json";
-        String urlU = "https://api.alquran.cloud/v1/surah/" + surahNum + "/quran-uthmani";
-        String jsonU = fetchStringCached(ctx, "texts", keyU, urlU, false);
-
-        List<AyahTextItem> list = new ArrayList<>();
-        if (jsonU != null) {
-            try {
-                JSONObject root = new JSONObject(jsonU);
-                JSONObject data = root.optJSONObject("data");
-                JSONArray ayahs = data != null ? data.optJSONArray("ayahs") : null;
-                if (ayahs != null) {
-                    for (int i = 0; i < ayahs.length(); i++) {
-                        JSONObject a = ayahs.optJSONObject(i);
-                        if (a == null) continue;
-                        int num = a.optInt("numberInSurah", i + 1);
-                        String txt = a.optString("text", "");
-                        if (surahNum != 1 && surahNum != 9 && num == 1) {
-                            txt = stripBasmalahPrefix(txt);
-                        }
-                        String simple = QuranData.normalizeArabic(txt);
-                        list.add(new AyahTextItem(num, txt, txt, simple));
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-        return list;
-    }
-
-    private static String stripBasmalahPrefix(String txt) {
-        if (txt == null) return "";
-        String[] words = txt.trim().split("\\s+");
-        if (words.length >= 5) {
-            String first4 = QuranData.normalizeArabic(words[0] + " " + words[1] + " " + words[2] + " " + words[3]);
-            if (first4.startsWith(QuranData.normalizeArabic("بسم الله الرحمن الرحيم")) || first4.startsWith("بسم")) {
-                StringBuilder sb = new StringBuilder();
-                for (int i = 4; i < words.length; i++) {
-                    if (i > 4) sb.append(" ");
-                    sb.append(words[i]);
-                }
-                return sb.toString();
-            }
-        }
-        return txt;
-    }
-
     // Fetch Surah Info from Quranpedia API
     public static JSONObject fetchSurahInfoSync(Context ctx, int surahNum) {
         String key = "surah_" + surahNum + "_info.json";
@@ -344,7 +275,7 @@ public class NativeNetAndCache {
     public static Typeface loadPageFontSync(Context ctx, String mode, int page, boolean isDarkTheme) {
         String cacheId = mode + "_p" + page + (isDarkTheme && "tajweed".equals(mode) ? "_dark" : "_light");
         synchronized (TYPEFACE_MEM_CACHE) {
-            if (TYPEFACE_MEM_CACHE.containsKey(cacheId)) {
+            if (TYPEFACE_MEM_CACHE.get(cacheId)!=null) {
                 return TYPEFACE_MEM_CACHE.get(cacheId);
             }
         }

@@ -7,7 +7,7 @@
    - الملفات الصوتية mp3: تقديم فوري من AUDIO_CACHE إن تم تنزيلها مسبقاً، وإلا تمرير مباشر للتدفق
 ============================================================= */
 const VERSION = 'v28';
-const APP_CACHE = 'quran-app-v33';
+const APP_CACHE = 'quran-app-v34';
 const DATA_CACHE = 'quran-data-' + VERSION;
 const IMG_CACHE = 'quran-img-' + VERSION;
 const QCF_CACHE = 'quran-qcf-' + VERSION;
@@ -60,7 +60,7 @@ self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
       .then(keys => Promise.all(
-        keys.filter(k => ['quran-app-v28','quran-app-v29','quran-app-v30','quran-app-v31','quran-app-v32'].includes(k)).map(k => caches.delete(k))
+        keys.filter(k => ['quran-app-v28','quran-app-v29','quran-app-v30','quran-app-v31','quran-app-v32','quran-app-v33'].includes(k)).map(k => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );

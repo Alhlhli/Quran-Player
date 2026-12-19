@@ -942,14 +942,14 @@
           </div>
 
           <!-- Recent -->
-          <div class="sec-card" id="recentSection" style="display:none">
-            <h3 id="recentHeader">⏱️ آخر ما استمعت إليه</h3>
+          <details class="sec-card listening-section" id="recentSection" style="display:none">
+            <summary id="recentHeader">⏱️ آخر ما استمعت إليه</summary>
             <div id="recentList"></div>
-          </div>
+          </details>
 
           <!-- Stats -->
-          <div class="sec-card" id="statsSection" style="display:none">
-            <h3 id="statsHeader">📊 إحصائيات الاستماع</h3>
+          <details class="sec-card listening-section" id="statsSection" style="display:none">
+            <summary id="statsHeader">📊 إحصائيات الاستماع</summary>
             <div class="stats-grid">
               <div class="stat-box">
                 <div class="stat-n" id="statUniq">0</div>
@@ -968,7 +968,7 @@
             <div id="statsFullRows" class="stats-full" style="margin-top:8px"></div>
             <button class="exp-btn" id="expBtn">📤 تصدير الإحصائيات</button>
             <button class="clear-btn" id="clearStatsBtn">🗑️ مسح الإحصائيات</button>
-          </div>
+          </details>
 
         </div><!-- /container -->
       </div><!-- /player-col -->

@@ -2397,6 +2397,18 @@
       transition: background 0.4s;
     }
 
+    .listening-section > summary {
+      display:flex; align-items:center; justify-content:space-between;
+      min-height:44px; margin:-10px -8px; padding:0 8px; cursor:pointer;
+      color:var(--section-h); font-size:14px; font-weight:700; list-style:none;
+    }
+    .listening-section > summary::-webkit-details-marker {display:none}
+    .listening-section > summary::after {
+      content:""; width:8px; height:8px; margin-inline-end:4px;
+      border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg);
+    }
+    .listening-section[open] > summary {margin-bottom:8px}
+    .listening-section[open] > summary::after {transform:rotate(225deg)}
     .sec-card h3 {
       font-size: 14px;
       color: var(--section-h);

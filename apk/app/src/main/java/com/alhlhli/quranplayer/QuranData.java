@@ -44,18 +44,14 @@ public class QuranData {
     public static class MoshafItem {
         public final String id;
         public final String name;
-        public final String server;
-        public final String surahList;
-        public final boolean isPrecision;
-        public final int precisionQid;
-
-        public MoshafItem(String id, String name, String server, String surahList, boolean isPrecision, int precisionQid) {
-            this.id = id;
-            this.name = name;
-            this.server = server;
-            this.surahList = surahList;
-            this.isPrecision = isPrecision;
-            this.precisionQid = precisionQid;
+        public final String template, surahList;
+        public final boolean timed, hafs;
+        public MoshafItem(String id, String name, String template, String surahList, boolean timed, boolean hafs) {
+            this.id=id; this.name=name; this.template=template; this.surahList=surahList;
+            this.timed=timed; this.hafs=hafs;
+        }
+        public String url(int n) {
+            return template.replace("{surah:03d}", String.format(java.util.Locale.US, "%03d", n));
         }
 
         public List<Integer> getAvailableSurahs() {
@@ -75,34 +71,25 @@ public class QuranData {
         public final String id;
         public final String name;
         public final String cleanName;
-        public final boolean isPrecision;
-        public final int precisionQid;
-        public final String audioServer;
-        public final List<MoshafItem> moshafs;
-
-        public ReciterItem(String id, String name, String cleanName, boolean isPrecision,
-                           int precisionQid, String audioServer, List<MoshafItem> moshafs) {
-            this.id = id;
-            this.name = name;
-            this.cleanName = cleanName;
-            this.isPrecision = isPrecision;
-            this.precisionQid = precisionQid;
-            this.audioServer = audioServer;
-            this.moshafs = moshafs;
+        public final List<MoshafItem> moshafs = new ArrayList<>();
+        public ReciterItem(String id, String name) {
+            this.id=id; this.name=name; this.cleanName=name;
         }
     }
 
     public static class AyahTiming {
-        public final int surah;
-        public final int ayah;
-        public final long fromMs;
-        public final long toMs;
-
-        public AyahTiming(int surah, int ayah, long fromMs, long toMs) {
-            this.surah = surah;
-            this.ayah = ayah;
-            this.fromMs = fromMs;
-            this.toMs = toMs;
+        public final int ayah, word, fromMs, toMs;
+        int until;
+        public AyahTiming(int ayah, int word, int from, int to) {
+            this.ayah=ayah; this.word=word; this.fromMs=from; this.toMs=to;
+        }
+        public static int lastStart(List<AyahTiming> rows, int ms) {
+            int lo=0, hi=rows.size();
+            while (lo<hi) {
+                int mid=(lo+hi)>>>1;
+                if (rows.get(mid).fromMs<=ms) lo=mid+1; else hi=mid;
+            }
+            return lo-1;
         }
     }
 
@@ -254,68 +241,20 @@ public class QuranData {
         return list;
     }
 
-    public static List<ReciterItem> getPrecisionReciters(boolean isAr) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 1; i <= 114; i++) {
-            if (i > 1) sb.append(",");
-            sb.append(i);
-        }
-        String allSurahs = sb.toString();
-
-        Object[][] raw = new Object[][]{
-            {4, "أبو بكر الشاطري", "Abu Bakr al-Shatri", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {19, "أحمد بن علي العجمي", "Ahmed Al-Ajamy", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {13, "سعد الغامدي", "Saad Al-Ghamdi", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {10, "سعود الشريم", "Sa`ud ash-Shuraym", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {17, "سهل ياسين", "Sahl Yasin", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {43, "صلاح البدير", "Salah Al-Budair", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {18, "صلاح بو خاطر", "Salah Bukhatir", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {2, "عبد الباسط عبد الصمد (مرتل)", "AbdulBaset AbdulSamad (Murattal)", "حفص عن عاصم - مرتل (مزامنة دقيقة 🎯)", "Murattal (Precise Verse Sync 🎯)", null},
-            {1, "عبد الباسط عبد الصمد (مجود)", "AbdulBaset AbdulSamad (Tajweed)", "المصحف المجود (مزامنة دقيقة 🎯)", "Mujawwad (Precise Verse Sync 🎯)", null},
-            {3, "عبد الرحمن السديس", "Abdur-Rahman as-Sudais", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {11, "عبد المحسن القاسم", "Abdul Muhsin al-Qasim", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {14, "فارس عباد", "Fares Abbad", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null},
-            {9, "محمد صديق المنشاوي (مرتل)", "Mohamed Siddiq al-Minshawi (Murattal)", "حفص عن عاصم - مرتل (مزامنة دقيقة 🎯)", "Murattal (Precise Verse Sync 🎯)", null},
-            {8, "محمد صديق المنشاوي (مجود)", "Mohamed Siddiq al-Minshawi (Tajweed)", "المصحف المجود — تلاوة نقية", "Mujawwad (High Quality)", "https://cdn.mp3quran.net/audio/muhammad-minshawi/r2/"},
-            {6, "محمود خليل الحصري (مرتل)", "Mahmoud Khalil Al-Husary (Murattal)", "حفص عن عاصم - مرتل (مزامنة دقيقة 🎯)", "Murattal (Precise Verse Sync 🎯)", null},
-            {12, "محمود خليل الحصري (المعلم)", "Mahmoud Khalil Al-Husary (Teacher)", "المصحف المعلم (مزامنة دقيقة 🎯)", "Muallim (Precise Verse Sync 🎯)", null},
-            {7, "مشاري راشد العفاسي", "Mishari Rashid al-`Afasy", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Murattal (Precise Verse Sync 🎯)", null},
-            {5, "هاني الرفاعي", "Hani ar-Rifai", "حفص عن عاصم (مزامنة دقيقة 🎯)", "Hafs an Asim (Precise Verse Sync 🎯)", null}
-        };
-
-        List<ReciterItem> res = new ArrayList<>();
-        for (Object[] r : raw) {
-            int qid = (Integer) r[0];
-            String clean = isAr ? (String) r[1] : (String) r[2];
-            String mName = isAr ? (String) r[3] : (String) r[4];
-            String srv = (String) r[5];
-            List<MoshafItem> mList = new ArrayList<>();
-            mList.add(new MoshafItem(
-                "m_prec_" + qid,
-                mName,
-                srv != null ? srv : ("https://api.quran.com/api/v4/chapter_recitations/" + qid + "/"),
-                allSurahs,
-                true,
-                qid
-            ));
-            res.add(new ReciterItem(
-                "precision_" + qid,
-                clean + " 🎯",
-                clean,
-                true,
-                qid,
-                srv,
-                mList
-            ));
-        }
-        return res;
+    public static ReciterItem defaultReader(boolean ar) {
+        ReciterItem r=new ReciterItem("saad-ghamdi", ar?"سعد الغامدي":"Saad Al-Ghamdi");
+        StringBuilder all=new StringBuilder();
+        for(int i=1;i<=114;i++) { if(i>1) all.append(","); all.append(i); }
+        r.moshafs.add(new MoshafItem("saad-ghamdi/r1", ar?"حفص عن عاصم":"Hafs",
+            "https://server7.mp3quran.net/s_gmd/{surah:03d}.mp3",all.toString(),true,true));
+        return r;
     }
 
     private static JSONObject qcfRoot = null;
 
     public static synchronized JSONObject getQcfData(Context ctx) {
         if (qcfRoot != null) return qcfRoot;
-        try (InputStream is = ctx.getAssets().open("qcf_data.json");
+        try (InputStream is = ctx.getAssets().open("reader/index.json");
              ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[16384];
             int n;
@@ -347,33 +286,6 @@ public class QuranData {
             list.add(new int[]{1, AYAH_COUNTS[idx], SURAH_START_PAGES[idx]});
         }
         return list;
-    }
-
-    public static List<int[]> getAllSegmentsOnPage(Context ctx, int pageNum) {
-        List<int[]> segs = new ArrayList<>();
-        JSONObject root = getQcfData(ctx);
-        for (int sn = 1; sn <= 114; sn++) {
-            JSONObject sObj = root.optJSONObject(String.valueOf(sn));
-            if (sObj == null) continue;
-            JSONArray pArr = sObj.optJSONArray("p");
-            if (pArr == null) continue;
-            for (int i = 0; i < pArr.length(); i++) {
-                JSONArray r = pArr.optJSONArray(i);
-                if (r != null && r.length() >= 3 && r.optInt(2) == pageNum) {
-                    segs.add(new int[]{sn, r.optInt(0), r.optInt(1), pageNum});
-                }
-            }
-        }
-        return segs;
-    }
-
-    public static String getQcfAyahGlyphs(Context ctx, int surahNum, int ayahNum) {
-        JSONObject root = getQcfData(ctx);
-        JSONObject sObj = root.optJSONObject(String.valueOf(surahNum));
-        if (sObj == null) return "";
-        JSONArray gArr = sObj.optJSONArray("g");
-        if (gArr == null || ayahNum < 1 || ayahNum > gArr.length()) return "";
-        return gArr.optString(ayahNum - 1, "");
     }
 
     public static String toArabicDigits(int num) {
