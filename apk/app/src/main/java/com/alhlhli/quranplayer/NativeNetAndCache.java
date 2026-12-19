@@ -69,7 +69,7 @@ public class NativeNetAndCache {
     }
 
     public static void clearOfflineStorage(Context ctx) {
-        TYPEFACE_MEM_CACHE.clear();
+        TYPEFACE_MEM_CACHE.evictAll();
         deleteRecursive(new File(ctx.getFilesDir(), "quran_offline"));
     }
 

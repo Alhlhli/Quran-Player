@@ -79,6 +79,7 @@ public class MainActivity extends AppCompatActivity {
 
     private String currentScript="qcf", textPageMode="pages";
     private boolean twoPages, vertical, fitPage;
+    private Button spreadOption, distributionOption;
     private int bookPage=1, bookChapter, audioPage, playbackId, playingSurah;
     private String recording="", preferred;
     private final java.util.Set<Integer> activeWords=new java.util.HashSet<>();
@@ -808,16 +809,24 @@ public class MainActivity extends AppCompatActivity {
         String[] titles=isAr?new String[]{"مصحف ١٤٤١","الأميري","مكة · me_quran","التجويد","عثماني","مطبوع","إملائي"}
             :new String[]{"QCF4 1441","Amiri","me_quran","Tajweed","Uthmani","Print","Plain"};
         for(int i=0;i<ids.length;i++) qpOptsBar.addView(makeScriptBtn(titles[i],ids[i]),makeMarginLp(-2,38,3));
-        option(isAr?"صفحة":"Single",isAr?"صفحتان":"Facing",twoPages,v->{
+        spreadOption=option(isAr?"صفحة":"Single",isAr?"صفحتان":"Facing",twoPages,v->{
             twoPages=v;
-            if(v) mushafPageDist="mushaf";
+            if(v) {
+                mushafPageDist="mushaf";
+                distributionOption.setSelected(false);
+                distributionOption.setText(isAr?"المصحف":"All pages");
+            }
         });
         option(isAr?"أفقي":"Horizontal",isAr?"رأسي":"Vertical",vertical,v->vertical=v);
         option(isAr?"ملاءمة العرض":"Fit width",isAr?"احتواء الصفحة":"Fit page",fitPage,v->{fitPage=v;qpFontSize=24;});
         option(isAr?"صفحات":"Pages",isAr?"تمرير":"Scroll","scroll".equals(textPageMode),v->textPageMode=v?"scroll":"pages");
-        option(isAr?"المصحف":"All pages",isAr?"سورة مستقلة":"Surah only","surah".equals(mushafPageDist),v->{
+        distributionOption=option(isAr?"المصحف":"All pages",isAr?"سورة مستقلة":"Surah only","surah".equals(mushafPageDist),v->{
             mushafPageDist=v?"surah":"mushaf";
-            if(v) twoPages=false;
+            if(v) {
+                twoPages=false;
+                spreadOption.setSelected(false);
+                spreadOption.setText(isAr?"صفحة":"Single");
+            }
         });
 
         optsScroll.addView(qpOptsBar);
@@ -944,7 +953,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private interface ToggleOption { void change(boolean enabled); }
-    private void option(String off,String on,boolean value,ToggleOption action){
+    private Button option(String off,String on,boolean value,ToggleOption action){
         Button b=new Button(this);
         b.setSelected(value); b.setText(value?on:off);
         b.setAllCaps(false); b.setTextSize(13);
@@ -955,6 +964,7 @@ public class MainActivity extends AppCompatActivity {
             action.change(enabled);savePreferences();renderCurrentQuranTextView();
         });
         qpOptsBar.addView(b,makeMarginLp(-2,38,3));
+        return b;
     }
 
     private Button makeScriptBtn(String label, String scriptId) {
@@ -1816,7 +1826,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void syncText() {
-        if(!isPrepared || mediaPlayer==null || !book.isShown()) return;
+        if(!isPrepared || mediaPlayer==null || !book.isShown() || filteredReciters.isEmpty()) return;
         int ms=mediaPlayer.getCurrentPosition(),ayah=0;
         for(int i=QuranData.AyahTiming.lastStart(currentTimings,ms);i>=0;i--) {
             QuranData.AyahTiming t=currentTimings.get(i);
@@ -1883,13 +1893,13 @@ public class MainActivity extends AppCompatActivity {
         CheckBox chkAutoScroll = new CheckBox(this);
         chkAutoScroll.setText(isAr ? "تمرير النص تلقائياً مع التلاوة" : "Auto-scroll text with audio");
         chkAutoScroll.setChecked(autoScrollText);
-        chkAutoScroll.setOnCheckedChangeListener((b, v) -> { autoScrollText = v; savePreferences(); });
+        chkAutoScroll.setOnCheckedChangeListener((b, v) -> { autoScrollText = v; audioPage=0; syncText(); savePreferences(); });
         col.addView(chkAutoScroll);
 
         CheckBox chkAutoHi = new CheckBox(this);
         chkAutoHi.setText(isAr ? "تظليل الآية تلقائياً للقراء المتزامنين" : "Auto-highlight active verse");
         chkAutoHi.setChecked(autoHighlight);
-        chkAutoHi.setOnCheckedChangeListener((b, v) -> { autoHighlight = v; savePreferences(); renderCurrentQuranTextView(); });
+        chkAutoHi.setOnCheckedChangeListener((b, v) -> { autoHighlight = v; savePreferences(); syncText(); });
         col.addView(chkAutoHi);
 
         CheckBox chkAutoPlay = new CheckBox(this);
