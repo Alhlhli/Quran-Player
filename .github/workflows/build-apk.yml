@@ -1,86 +1,141 @@
-name: Build Pure Native Android APK & Publish Release
+name: Signed Android release and upgrade check
 
 on:
   push:
-    branches: [ "*" ]
+    branches: [main]
+    paths:
+      - apk/app/build.gradle
+      - .github/workflows/build-apk.yml
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
 
 jobs:
-  build-apk:
+  build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - name: Prepare 1441 Mushaf assets
-        run: |
-          echo "PROJECT_DIR=apk" >> "$GITHUB_ENV"
-          sudo apt-get update -qq && sudo apt-get install -y woff2 || echo "Using FontTools decoder"
-          python3 -m pip install 'fonttools[woff]==4.60.1'
-          python3 apk/prepare_assets.py
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+          persist-credentials: false
+      - uses: actions/setup-java@v4
         with:
           java-version: '17'
-          distribution: 'temurin'
-
-      - name: Accept Pre-installed Android SDK Licenses
-        run: |
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
-          mkdir -p "$ANDROID_HOME/licenses"
-          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$ANDROID_HOME/licenses/android-sdk-license"
-          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$ANDROID_HOME/licenses/android-sdk-preview-license"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
           cache-disabled: true
-
-      - name: Build Pure Native Release APK
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Prepare 1441 Mushaf assets
         run: |
-          gradle assembleRelease --no-daemon
-          APK_OUT=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
-          "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify --verbose "$APK_OUT"
-          cp "$APK_OUT" "$GITHUB_WORKSPACE/Quran-Player-Universal.apk"
-          mkdir -p "$GITHUB_WORKSPACE/apk"
-          cp "$APK_OUT" "$GITHUB_WORKSPACE/apk/Quran-Player-Universal.apk"
-
-      - name: Upload APK Artifact
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
+          sudo apt-get update -qq && sudo apt-get install -y woff2 || echo "Using FontTools decoder"
+          python3 -m pip install 'fonttools[woff]==4.60.1'
+          python3 apk/prepare_assets.py
+      - name: Build unsigned release and select upgrade baseline
+        run: |
+          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          echo "SIGNER=$tools" >> "$GITHUB_ENV"
+          apk=apk/app/build/outputs/apk/release/app-release-unsigned.apk
+          if sha256sum apk/Quran-Player-Universal.apk | grep -q '^5cd3b62c28064f83ca1b7a562a602a8e17ae97a4dba8b7e50135322c487ec5cf '; then
+            # Only the first migration from the temporary debug certificate needs a fixture.
+            gradle -p apk assembleRelease -PupgradeFixture
+            cp "$apk" fixture.apk
+          else
+            cp apk/Quran-Player-Universal.apk previous.apk
+          fi
+          gradle -p apk assembleRelease
+          cp "$apk" unsigned.apk
+          python3 -c 'import json; print(json.load(open("apk/app/build/outputs/apk/release/output-metadata.json"))["elements"][0]["versionName"])' > version.txt
+          gradle --stop
+      - name: Sign with the permanent Android key and verify both certificates
+        env:
+          RELEASE_STORE: ${{ secrets.ANDROID_RELEASE_STORE }}
+          RELEASE_PASSWORD: ${{ secrets.ANDROID_RELEASE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$(mktemp "$RUNNER_TEMP/release.XXXXXX")"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "${RELEASE_STORE:?missing signing store}" | base64 -d > "$store"
+          unset RELEASE_STORE
+          sign() {
+            "$SIGNER" sign --ks "$store" --ks-type PKCS12 --ks-key-alias quran \
+              --ks-pass env:RELEASE_PASSWORD --key-pass env:RELEASE_PASSWORD --out "$2" "$1"
+          }
+          if [[ -f fixture.apk ]]; then sign fixture.apk previous.apk; fi
+          sign unsigned.apk Quran-Player-Universal.apk
+          unset RELEASE_PASSWORD
+          for file in previous.apk Quran-Player-Universal.apk; do
+            "$SIGNER" verify --verbose --print-certs "$file" > cert.txt
+            cat cert.txt
+            grep -Fx 'Signer #1 certificate SHA-256 digest: ff94a9ea4bbac7640e098e8ceb2c6a3ece8a1b364c33f3431818e39131402d37' cert.txt
+            grep -Fx 'Number of signers: 1' cert.txt
+          done
+      - uses: actions/upload-artifact@v4
         with:
-          name: Quran-Player-Native-APK
-          path: Quran-Player-Universal.apk
+          name: signed-android
+          path: |
+            version.txt
+            previous.apk
+            Quran-Player-Universal.apk
+          retention-days: 2
+          compression-level: 0
 
-      - name: Commit Built Native APK to apk/ Folder
+  upgrade:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-android
+      - name: Enable KVM
         run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, save bookmark, upgrade without clearing data and verify
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          profile: pixel_4
+          disable-animations: true
+          script: python3 -u apk/test_upgrade.py
+
+  publish:
+    needs: upgrade
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-android
+      - name: Publish tested APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file=Quran-Player-Universal.apk
+          tag="v$(cat version.txt)"
+          cp "$file" "apk/$file"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f apk/Quran-Player-Universal.apk
-          git diff --staged --quiet || git commit -m "chore: update pure native Quran-Player-Universal.apk [skip ci]"
-          git push
-
-      - name: Create or Update GitHub Release via GH CLI
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="v3.2-native"
-          TITLE="المصحف المرتل — تطبيق أندرويد أصلي بالكامل (Pure Native APK)"
-          NOTES="تطبيق أندرويد أصلي 100% (Java Native UI & MediaPlayer) بدون WebView أو HTML، متوافق مع جميع الجوالات والأجهزة اللوحية والشاشات (Android 5.0 إلى Android 16+)."
-          if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then git tag "$TAG" && git push origin "$TAG"; fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Quran-Player-Universal.apk --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-          else
-            gh release create "$TAG" Quran-Player-Universal.apk --title "$TITLE" --notes "$NOTES"
-          fi
+          git add -f "apk/$file"
+          git commit -m "Publish tested Android $tag [skip ci]"
+          git tag "$tag"
+          git push --atomic origin HEAD:main "refs/tags/$tag"
+          gh release create "$tag" "$file" --verify-tag --title "مشغل القرآن الكريم $tag" \
+            --notes "إصدار بمفتاح توقيع ثابت. الإصدار 3.2 يستخدم توقيعًا مختلفًا ولا يقبل تحديثًا مباشرًا. اجتاز التطبيق اختبار التحديث مع الاحتفاظ بإشارة مرجعية على محاكي أندرويد."
