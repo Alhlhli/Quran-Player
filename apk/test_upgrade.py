@@ -78,7 +78,7 @@ def languages():
     tap(control("Reading options"))
     control("Dim screen 0%")
     adb("shell", "input", "keyevent", "4")
-    tap(control("×"))
+    adb("shell", "input", "keyevent", "4")
     tap(control("ع"))
     find(["المصحف والنص"])
     print("PASS: English reading resources and return to Arabic")

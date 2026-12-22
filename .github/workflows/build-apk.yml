@@ -30,7 +30,7 @@ jobs:
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '9.6.0'
           cache-disabled: true
       - name: Prepare 1441 Mushaf assets
         run: |
@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [27, 30, 35]
+        api: [27, 30, 35, '37.0']
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -137,4 +137,4 @@ jobs:
           git tag "$tag"
           git push --atomic origin HEAD:main "refs/tags/$tag"
           gh release create "$tag" "$file" --verify-tag --title "مشغل القرآن الكريم $tag" \
-            --notes "إصدار بمفتاح توقيع ثابت. الإصدار 3.2 يستخدم توقيعًا مختلفًا ولا يقبل تحديثًا مباشرًا. نجح اختبار التحديث مع حفظ الإشارات المرجعية والتقليب في وضعي الصفحة والصفحتين على محاكيات أندرويد 8.1 و11 و15."
+            --notes "إصدار بمفتاح توقيع ثابت. الإصدار 3.2 يستخدم توقيعًا مختلفًا ولا يقبل تحديثًا مباشرًا. نجح اختبار التحديث مع حفظ الإشارات المرجعية والتقليب في وضعي الصفحة والصفحتين على محاكيات أندرويد 8.1 و11 و15 و17."

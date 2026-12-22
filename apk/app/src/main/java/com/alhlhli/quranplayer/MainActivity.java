@@ -1,5 +1,6 @@
 package com.alhlhli.quranplayer;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -45,8 +46,6 @@ import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import android.app.Activity;
 
 import org.json.JSONObject;
 
@@ -1129,6 +1128,7 @@ public class MainActivity extends Activity {
         boolean reading="text".equals(currentQpTab) && ("quran".equals(activeMobileTab) || isTabletOrLandscape());
         toolsCollapsed=reading && prefs.getBoolean("compactReader",getResources().getConfiguration().smallestScreenWidthDp<600)
             && "quran".equals(activeMobileTab);
+        updateReaderBackGesture();
         updatePageNavigation();
         readingBar.setVisibility(toolsCollapsed?View.VISIBLE:View.GONE);
         readerTools.setVisibility(toolsCollapsed?View.GONE:View.VISIBLE);
@@ -1264,8 +1264,10 @@ public class MainActivity extends Activity {
 
     private void applyPaletteToViews() {
         if (pal == null) pal = ThemeManager.getPalette(currentTheme);
-        getWindow().setStatusBarColor(pal.bgSecondary);
-        getWindow().setNavigationBarColor(pal.bgSecondary);
+        if(Build.VERSION.SDK_INT<35) {
+            getWindow().setStatusBarColor(pal.bgSecondary);
+            getWindow().setNavigationBarColor(pal.bgSecondary);
+        }
         rootContainer.setBackgroundColor(pal.bgPrimary);
         quranPanelCol.setBackgroundColor(pal.mushafPageBg);
         floatingBar.setBackground(ThemeManager.makeRoundedRect(pal.bgSecondary, pal.cardBorder, dp(1), 0));
@@ -2444,13 +2446,32 @@ public class MainActivity extends Activity {
         return super.onKeyDown(keyCode, event);
     }
 
-    @Override
-    public void onBackPressed() {
-        if (toolsCollapsed || (!isTabletOrLandscape() && "quran".equals(activeMobileTab))) {
-            switchMobileTab("player");
-            return;
+    private boolean backReturnsToPlayer() {
+        return toolsCollapsed || (!isTabletOrLandscape() && "quran".equals(activeMobileTab));
+    }
+
+    private android.window.OnBackInvokedCallback readerBack;
+
+    private void updateReaderBackGesture() {
+        if(Build.VERSION.SDK_INT<33) return;
+        if(backReturnsToPlayer() && readerBack==null) {
+            readerBack=()->switchMobileTab("player");
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,readerBack);
+        } else if(!backReturnsToPlayer() && readerBack!=null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(readerBack);
+            readerBack=null;
         }
-        super.onBackPressed();
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if(Build.VERSION.SDK_INT<33 && keyCode==KeyEvent.KEYCODE_BACK && !event.isCanceled()
+                && event.isTracking() && backReturnsToPlayer()) {
+            switchMobileTab("player");
+            return true;
+        }
+        return super.onKeyUp(keyCode,event);
     }
 
     @Override
