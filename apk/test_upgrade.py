@@ -18,15 +18,17 @@ def screen():
 
 
 def find(labels):
-    for _ in range(9):
+    # On older platform themes the volume/seek sliders can capture a central
+    # swipe. Retry from the padding of the ScrollView and vary the starting row.
+    for x,y in ((520,1480), (18,1700), (1060,1700), (80,1540), (980,1600), (520,1650)):
         nodes = screen()
         for node in nodes:
             if any(s in node.get("text", "") for s in labels):
                 return node
         if nodes:
-            adb("shell", "input", "swipe", 520, 1480, 520, 620, 410)
+            adb("shell", "input", "swipe", x, y, x, 620, 410)
         time.sleep(1)
-    raise RuntimeError(f"Missing {labels}: {[n.get('text') for n in nodes][:30]}")
+    raise RuntimeError(f"Missing {labels}: {[(n.get('text','')[:100],n.get('bounds')) for n in nodes if n.get('text')]}")
 
 
 def launch():
