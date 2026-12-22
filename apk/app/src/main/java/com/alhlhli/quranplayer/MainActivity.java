@@ -750,7 +750,8 @@ public class MainActivity extends AppCompatActivity {
         readingPage=new TextView(this);
         readingPage.setGravity(Gravity.CENTER);
         readingPage.setSingleLine();
-        readingBar.addView(readingPage,new LinearLayout.LayoutParams(0,-2,1));
+        readingPage.setOnClickListener(v->spreadOption.performClick());
+        readingBar.addView(readingPage,new LinearLayout.LayoutParams(0,dp(44),1));
         readingPlay=readingButton("▶",isAr?"تشغيل":"Play",this::togglePlayPause);
         readingButton("☼",isAr?"راحة القراءة":"Reading options",this::readingOptions);
         readingButton("☰",isAr?"إظهار الأدوات":"Show tools",this::toggleToolsCollapse);
@@ -833,7 +834,7 @@ public class MainActivity extends AppCompatActivity {
         String[] ids={"qcf","amiri","makkah","tajweed","uthmani","print","simple"};
         String[] titles=isAr?new String[]{"مصحف ١٤٤١","الأميري","مكة · me_quran","التجويد","عثماني","مطبوع","إملائي"}
             :new String[]{"QCF4 1441","Amiri","me_quran","Tajweed","Uthmani","Print","Plain"};
-        for(int i=0;i<ids.length;i++) qpOptsBar.addView(makeScriptBtn(titles[i],ids[i]),makeMarginLp(-2,38,3));
+        for(int i=0;i<ids.length;i++) qpOptsBar.addView(makeScriptBtn(titles[i],ids[i]),makeMarginLp(-2,dp(44),3));
         spreadOption=option(isAr?"صفحة":"Single",isAr?"صفحتان":"Facing",twoPages,v->{
             twoPages=v;
             if(v) {
@@ -910,8 +911,10 @@ public class MainActivity extends AppCompatActivity {
             public void page(int p){
                 if(qpPageLabelTv==null)return;
                 bookPage=p;
-                readingPage.setText((isAr?"صفحة ":"Page ")+p);
-                qpPageLabelTv.setText(p+(twoPages && "mushaf".equals(mushafPageDist)?" – "+(p+1):"")+" / 604");
+                String range=p+(twoPages && "mushaf".equals(mushafPageDist)?" – "+(p+1):"");
+                readingPage.setText((isAr?"صفحة ":"Page ")+range);
+                readingPage.setContentDescription(readingPage.getText()+(isAr?"، تبديل عرض الصفحات":", Toggle facing pages"));
+                qpPageLabelTv.setText(range+" / 604");
             }
         });
         qpTextScrollView.addView(book);
@@ -996,7 +999,7 @@ public class MainActivity extends AppCompatActivity {
             b.setSelected(enabled);b.setText(enabled?on:off);
             action.change(enabled);savePreferences();renderCurrentQuranTextView();
         });
-        qpOptsBar.addView(b,makeMarginLp(-2,38,3));
+        qpOptsBar.addView(b,makeMarginLp(-2,dp(44),3));
         return b;
     }
 
@@ -1219,7 +1222,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void addReadingSwitch(LinearLayout box,String key,String title,boolean initial){
-        android.widget.Switch toggle=new android.widget.Switch(this);
+        androidx.appcompat.widget.SwitchCompat toggle=new androidx.appcompat.widget.SwitchCompat(this);
         toggle.setText(title);
         toggle.setChecked(prefs.getBoolean(key,initial));
         toggle.setOnCheckedChangeListener((v,value)->{
@@ -1247,10 +1250,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void applyPaletteToViews() {
         if (pal == null) pal = ThemeManager.getPalette(currentTheme);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().setStatusBarColor(pal.bgSecondary);
-            getWindow().setNavigationBarColor(pal.bgSecondary);
-        }
+        getWindow().setStatusBarColor(pal.bgSecondary);
+        getWindow().setNavigationBarColor(pal.bgSecondary);
         rootContainer.setBackgroundColor(pal.bgPrimary);
         quranPanelCol.setBackgroundColor(pal.mushafPageBg);
         floatingBar.setBackground(ThemeManager.makeRoundedRect(pal.bgSecondary, pal.cardBorder, dp(1), 0));
@@ -1527,12 +1528,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void initMediaPlayer() {
         mediaPlayer = new MediaPlayer();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            mediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build());
-        }
+        mediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build());
         mediaPlayer.setOnSeekCompleteListener(mp-> { audioPage=0; syncText(); });
         mediaPlayer.setOnCompletionListener(mp -> onAudioSurahCompleted());
         mediaPlayer.setOnErrorListener((mp, what, extra) -> {
@@ -2301,6 +2300,10 @@ public class MainActivity extends AppCompatActivity {
                 } else if (event.getAction() == MotionEvent.ACTION_UP) {
                     float dx = event.getX() - x0;
                     float dy = event.getY() - y0;
+                    if (Math.max(Math.abs(dx),Math.abs(dy)) <= android.view.ViewConfiguration.get(v.getContext()).getScaledTouchSlop()) {
+                        v.performClick();
+                        return true;
+                    }
                     if (Math.abs(dx) > dp(65) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                         if(prefs.getBoolean("readingSwipe",true)) navigateMushafImagePage(dx>0?1:-1);
                         return true;

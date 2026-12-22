@@ -7,7 +7,7 @@
    - الملفات الصوتية mp3: تقديم فوري من AUDIO_CACHE إن تم تنزيلها مسبقاً، وإلا تمرير مباشر للتدفق
 ============================================================= */
 const VERSION = 'v28';
-const APP_CACHE = 'quran-app-v36';
+const APP_CACHE = 'quran-app-v37';
 const DATA_CACHE = 'quran-data-' + VERSION;
 const IMG_CACHE = 'quran-img-' + VERSION;
 const QCF_CACHE = 'quran-qcf-' + VERSION;

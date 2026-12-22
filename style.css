@@ -6074,6 +6074,7 @@ body:not(.dark,.beige,.gold,.emerald) .qp-opt-btn.active {background:#e2f0e9;col
 #qpInlineWrap.book-spread .si-ayah {transition:none}
 
 /* Compact reading controls stay reachable even when gestures are disabled. */
+html:has(body.reading-mobile),body.reading-mobile {overscroll-behavior:none}
 body:not(.reading-mobile) :is(#readingMenu,#readingPlay), #readingSheet:not([open]) {display:none!important}
 #readingShade {position:absolute;inset:0;background:black;pointer-events:none;z-index:2147483646;opacity:0}
 #readingSheet {

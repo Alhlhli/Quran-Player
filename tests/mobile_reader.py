@@ -13,11 +13,14 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def swipe(page, down=False, left=False):
+    # Finish the previous fling before synthesizing a separate gesture.
+    page.wait_for_timeout(350)
     client = page.context.new_cdp_session(page)
     try:
         for kind, x in [('touchStart', 60), ('touchMove', 140), ('touchMove', 260), ('touchEnd', 0)]:
             points = [dict(x=300, y=x-40) if down else dict(x=320-x if left else x, y=340)] if x else []
             client.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+            page.wait_for_timeout(50)
     finally:
         client.detach()
 
@@ -59,6 +62,11 @@ def check(browser, url):
     expect(leaves).to_have_attribute('data-page', str(first), timeout=20000)
     page.set_viewport_size({'width': 844, 'height': 390})
     expect(leaves).to_have_count(2, timeout=20000)
+    pair = first - (first-1)%2
+    swipe(page)
+    expect(leaves.first).to_have_attribute('data-page', str(pair+2), timeout=20000)
+    swipe(page, left=True)
+    expect(leaves.first).to_have_attribute('data-page', str(pair), timeout=20000)
     page.set_viewport_size({'width': 320, 'height': 568})
     expect(leaves).to_have_count(1, timeout=20000)
     page.tap('#qpClose')
