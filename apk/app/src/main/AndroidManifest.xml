@@ -38,9 +38,12 @@
             android:name="android.max_aspect"
             android:value="2.4" />
 
+        <!-- API 33+ dispatches predictive back. Earlier devices use key events. -->
         <activity
+            tools:targetApi="33"
             android:name=".MainActivity"
             android:exported="true"
+            android:enableOnBackInvokedCallback="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:windowSoftInputMode="adjustResize">

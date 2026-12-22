@@ -2466,7 +2466,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
-        if(Build.VERSION.SDK_INT<33 && keyCode==KeyEvent.KEYCODE_BACK && !event.isCanceled()
+        if(keyCode==KeyEvent.KEYCODE_BACK && !event.isCanceled()
                 && event.isTracking() && backReturnsToPlayer()) {
             switchMobileTab("player");
             return true;

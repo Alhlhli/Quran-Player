@@ -78,6 +78,7 @@ def languages():
     tap(control("Reading options"))
     control("Dim screen 0%")
     adb("shell", "input", "keyevent", "4")
+    control("Page 1")
     adb("shell", "input", "keyevent", "4")
     tap(control("ع"))
     find(["المصحف والنص"])
@@ -131,10 +132,17 @@ def reader():
 
 
 def test():
-    adb("shell", "wm", "size", "1080x1920")
-    adb("shell", "wm", "density", "400")
-    adb("shell", "input", "keyevent", "82")
+    # The runner unlocks a Pixel 4 before invoking this script. Use its native
+    # display to avoid restarting Android services during a density change.
+    adb("wait-for-device")
     print("Android API", adb("shell", "getprop", "ro.build.version.sdk"))
+    print(adb("shell", "wm", "size"), adb("shell", "wm", "density"))
+    for _ in range(20):
+        if adb("shell", "getprop", "sys.boot_completed") == "1" and "package:" in adb("shell", "pm", "path", "android"):
+            break
+        time.sleep(2)
+    else:
+        raise RuntimeError("Emulator package manager did not become ready")
     print(adb("install", "--no-streaming", "previous.apk"))
     old = installed_version()
     launch()
