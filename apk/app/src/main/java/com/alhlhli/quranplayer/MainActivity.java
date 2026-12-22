@@ -46,9 +46,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
+import android.app.Activity;
 
 import org.json.JSONObject;
 
@@ -60,9 +58,22 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
+    private Context strings;
+
+    // The player language is independent of the system locale. Preserve the
+    // same digits as the media timeline and stored page references.
+    private String text(int resource, Object... args) {
+        return String.format(Locale.US, strings.getString(resource), args);
+    }
+
+    private String verseCount(int count) {
+        String pattern=strings.getResources().getQuantityString(R.plurals.verse_count,count);
+        return String.format(Locale.US,pattern,count);
+    }
+
     private boolean isAr = true;
     private String currentTheme = "beige";
     private ThemeManager.Palette pal;
@@ -172,11 +183,14 @@ public class MainActivity extends AppCompatActivity {
     private final Random random = new Random();
 
     @Override
-    protected void onCreate(@Nullable Bundle savedInstanceState) {
+    protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         prefs = getSharedPreferences("QuranPlayerNativePrefs", Context.MODE_PRIVATE);
         loadSavedPreferences();
+        Configuration language=new Configuration(getResources().getConfiguration());
+        language.setLocale(isAr ? new Locale("ar") : Locale.ENGLISH);
+        strings=createConfigurationContext(language);
         allSurahs = QuranData.getAllSurahs();
         filteredSurahs = new ArrayList<>(allSurahs);
         pal = ThemeManager.getPalette(currentTheme);
@@ -195,7 +209,7 @@ public class MainActivity extends AppCompatActivity {
             initMediaPlayer();
         } catch (Throwable t) {
             TextView errTv = new TextView(this);
-            errTv.setText("Error: " + t.toString());
+            errTv.setText(text(R.string.startup_error,t));
             errTv.setPadding(40, 40, 40, 40);
             setContentView(errTv);
             return;
@@ -557,10 +571,10 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout timeRow = new LinearLayout(this);
         timeRow.setOrientation(LinearLayout.HORIZONTAL);
         tElapsedTv = new TextView(this);
-        tElapsedTv.setText("0:00");
+        tElapsedTv.setText(formatTimeMs(0));
         tElapsedTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tRemainingTv = new TextView(this);
-        tRemainingTv.setText("-0:00");
+        tRemainingTv.setText(text(R.string.time_remaining,formatTimeMs(0)));
         tRemainingTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tRemainingTv.setGravity(Gravity.END);
         timeRow.addView(tElapsedTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -610,7 +624,7 @@ public class MainActivity extends AppCompatActivity {
         volSeekBar.setMax(100);
         volSeekBar.setProgress(volumePercent);
         volValTv = new TextView(this);
-        volValTv.setText(volumePercent + "%");
+        volValTv.setText(text(R.string.percentage,volumePercent));
         volValTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         volRow.addView(vIcon);
         volRow.addView(volSeekBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -677,11 +691,11 @@ public class MainActivity extends AppCompatActivity {
         body.setVisibility(View.GONE);
         Button header=new Button(this);
         header.setAllCaps(false);
-        header.setText(title+"  ▾");
+        header.setText(text(R.string.section_heading,title,"▾"));
         header.setOnClickListener(v->{
             boolean open=body.getVisibility()!=View.VISIBLE;
             body.setVisibility(open?View.VISIBLE:View.GONE);
-            header.setText(title+(open?"  ▴":"  ▾"));
+            header.setText(text(R.string.section_heading,title,open?"▴":"▾"));
             if(open) refresh.run();
         });
         playerContentCol.addView(header,makeCardLp());
@@ -894,7 +908,8 @@ public class MainActivity extends AppCompatActivity {
         qpTextScrollView.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(b-t!=ob-ot || r-l!=or-ol) v.post(()->book.requestLayout());
         });
-        book=new MushafView(this,new MushafView.Listener(){
+        book=new MushafView(this);
+        book.setListener(new MushafView.Listener(){
             public void turn(int delta){
                 if(prefs.getBoolean("readingSwipe",true)) navigateTextPage(delta);
             }
@@ -912,9 +927,9 @@ public class MainActivity extends AppCompatActivity {
                 if(qpPageLabelTv==null)return;
                 bookPage=p;
                 String range=p+(twoPages && "mushaf".equals(mushafPageDist)?" – "+(p+1):"");
-                readingPage.setText((isAr?"صفحة ":"Page ")+range);
+                readingPage.setText(text(R.string.page,range));
                 readingPage.setContentDescription(readingPage.getText()+(isAr?"، تبديل عرض الصفحات":", Toggle facing pages"));
-                qpPageLabelTv.setText(range+" / 604");
+                qpPageLabelTv.setText(text(R.string.page_total,range));
             }
         });
         qpTextScrollView.addView(book);
@@ -1041,7 +1056,7 @@ public class MainActivity extends AppCompatActivity {
 
         for (int i = 0; i < rules.length; i++) {
             TextView tv = new TextView(this);
-            tv.setText("● " + rules[i][1]);
+            tv.setText(text(R.string.bullet,rules[i][1]));
             tv.setTextColor(Color.parseColor(rules[i][0]));
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1177,14 +1192,13 @@ public class MainActivity extends AppCompatActivity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20),dp(8),dp(20),dp(8));
         TextView label=new TextView(this);
-        String dimTitle=isAr?"تعتيم الشاشة  ":"Dim screen  ";
         SeekBar dim=new SeekBar(this);
         dim.setMax(75);
         dim.setProgress(prefs.getInt("readingDim",0));
-        label.setText(dimTitle+dim.getProgress()+"%");
+        label.setText(text(R.string.dimming,dim.getProgress()));
         dim.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar bar,int n,boolean user){
-                label.setText(dimTitle+n+"%");
+                label.setText(text(R.string.dimming,n));
                 prefs.edit().putInt("readingDim",n).apply();
                 updateComfort(true);
             }
@@ -1222,7 +1236,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void addReadingSwitch(LinearLayout box,String key,String title,boolean initial){
-        androidx.appcompat.widget.SwitchCompat toggle=new androidx.appcompat.widget.SwitchCompat(this);
+        android.widget.Switch toggle=new android.widget.Switch(this);
         toggle.setText(title);
         toggle.setChecked(prefs.getBoolean(key,initial));
         toggle.setOnCheckedChangeListener((v,value)->{
@@ -1480,7 +1494,7 @@ public class MainActivity extends AppCompatActivity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 volumePercent = progress;
                 isMuted = (progress == 0);
-                volValTv.setText(progress + "%");
+                volValTv.setText(text(R.string.percentage,progress));
                 applyVolumeToPlayer();
                 savePreferences();
             }
@@ -1596,7 +1610,7 @@ public class MainActivity extends AppCompatActivity {
                 mp.start();isPlaying=true;
                 remember(n,r.cleanName,m.id);
                 updateTransportButtonsUI();
-                statusTv.setText((isAr?QuranData.NAMES_AR[n-1]:QuranData.NAMES_EN[n-1])+" — "+r.cleanName);
+                statusTv.setText(text(R.string.title_pair,isAr?QuranData.NAMES_AR[n-1]:QuranData.NAMES_EN[n-1],r.cleanName));
                 showMediaNotification();
             });
             mediaPlayer.prepareAsync();
@@ -1744,8 +1758,8 @@ public class MainActivity extends AppCompatActivity {
             qpSearchEt.setText("");
         }
         QuranData.SurahMeta sm=allSurahs.get(n-1);
-        qpTitleTv.setText(isAr?"سورة "+sm.nameAr:"Surah "+sm.nameEn);
-        qpMetaTv.setText(sm.getTypeLabel(isAr)+" • "+sm.ayahCount+(isAr?" آية • الجزء ":" verses • Juz ")+sm.juz);
+        qpTitleTv.setText(text(R.string.surah_title,isAr?sm.nameAr:sm.nameEn));
+        qpMetaTv.setText(text(R.string.surah_meta,sm.getTypeLabel(isAr),verseCount(sm.ayahCount),sm.juz));
         renderCurrentQuranTextView();
     }
 
@@ -1812,7 +1826,7 @@ public class MainActivity extends AppCompatActivity {
         if (mushafPagesList.isEmpty()) return;
         currentMushafPageIdx = Math.max(0, Math.min(currentMushafPageIdx, mushafPagesList.size() - 1));
         final int pageNum = mushafPagesList.get(currentMushafPageIdx);
-        mushafPageLabelTv.setText((isAr ? "صفحة " : "Page ") + pageNum + " (" + (currentMushafPageIdx + 1) + "/" + mushafPagesList.size() + ")");
+        mushafPageLabelTv.setText(text(R.string.image_page,pageNum,currentMushafPageIdx+1,mushafPagesList.size()));
 
         // Apply smart Dark Mode inversion filter on Mushaf page images when dark theme is active
         if (pal.isDark) {
@@ -1868,21 +1882,14 @@ public class MainActivity extends AppCompatActivity {
         hero.setTag("card");
 
         TextView title = new TextView(this);
-        title.setText((isAr ? "سورة " : "Surah ") + sm.nameAr + " — " + sm.nameEn);
+        title.setText(text(R.string.title_pair,text(R.string.surah_title,sm.nameAr),sm.nameEn));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         hero.addView(title);
 
         TextView details = new TextView(this);
-        details.setText(
-            (isAr ? "• المعنى بالإنجليزية: " : "• Meaning: ") + sm.meaningEn + "\n" +
-            (isAr ? "• الترتيب في المصحف: " : "• Mushaf Order: ") + sm.number + "\n" +
-            (isAr ? "• عدد الآيات: " : "• Verses Count: ") + sm.ayahCount + "\n" +
-            (isAr ? "• النوع: " : "• Type: ") + sm.getTypeLabel(isAr) + "\n" +
-            (isAr ? "• الجزء: " : "• Juz: ") + sm.juz + "\n" +
-            (isAr ? "• ترتيب النزول: " : "• Revelation Order: ") + sm.revOrder + "\n" +
-            (isAr ? "• صفحة البداية: " : "• Start Page: ") + sm.startPage
-        );
+        details.setText(text(R.string.surah_details,sm.meaningEn,sm.number,sm.ayahCount,
+            sm.getTypeLabel(isAr),sm.juz,sm.revOrder,sm.startPage));
         details.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         details.setPadding(0, dp(8), 0, 0);
         hero.addView(details);
@@ -1954,8 +1961,8 @@ public class MainActivity extends AppCompatActivity {
                 audioSeekBar.setProgress(prog);
                 fbProgressBar.setProgress(prog);
                 tElapsedTv.setText(formatTimeMs(cur));
-                tRemainingTv.setText("-" + formatTimeMs(Math.max(0, dur - cur)));
-                fbTimeTv.setText(formatTimeMs(cur) + " / " + formatTimeMs(dur));
+                tRemainingTv.setText(text(R.string.time_remaining,formatTimeMs(Math.max(0,dur-cur))));
+                fbTimeTv.setText(text(R.string.time_progress,formatTimeMs(cur),formatTimeMs(dur)));
             }
 
             long now=android.os.SystemClock.elapsedRealtime();
@@ -2082,8 +2089,7 @@ public class MainActivity extends AppCompatActivity {
 
         long usedBytes = NativeNetAndCache.getOfflineStorageBytes(this);
         final TextView storageTv = new TextView(this);
-        storageTv.setText((isAr ? "💾 المساحة المخزنة حالياً: " : "💾 Offline Storage Used: ") +
-            String.format(Locale.US, "%.2f MB", usedBytes / (1024.0 * 1024.0)));
+        storageTv.setText(text(R.string.storage_used,usedBytes/(1024.0*1024.0)));
         storageTv.setPadding(0, 0, 0, dp(10));
         col.addView(storageTv);
 
@@ -2154,7 +2160,7 @@ public class MainActivity extends AppCompatActivity {
                     final int curDone = done;
                     NativeNetAndCache.runUi(() -> {
                         progBar.setProgress((curDone * 100) / Math.max(1, total));
-                        progStatusTv.setText((isAr ? "جاري تنزيل العنصر " : "Downloading item ") + curItem + " / " + hi);
+                        progStatusTv.setText(text(R.string.download_progress,curItem,hi));
                     });
                     if (doTxt && i <= 114) {
                             NativeNetAndCache.fetchSurahInfoSync(this, i);
@@ -2175,8 +2181,7 @@ public class MainActivity extends AppCompatActivity {
                 NativeNetAndCache.runUi(() -> {
                     progBar.setProgress(100);
                     progStatusTv.setText(isAr ? "✅ اكتمل التنزيل والحفظ في ذاكرة التطبيق!" : "✅ Offline download complete!");
-                    storageTv.setText((isAr ? "💾 المساحة المخزنة حالياً: " : "💾 Offline Storage Used: ") +
-                        String.format(Locale.US, "%.2f MB", newSize / (1024.0 * 1024.0)));
+                    storageTv.setText(text(R.string.storage_used,newSize/(1024.0*1024.0)));
                 });
             });
         });
@@ -2319,12 +2324,12 @@ public class MainActivity extends AppCompatActivity {
         QuranData.SurahMeta sm = allSurahs.get(Math.max(0, Math.min(113, selectedSurahNum - 1)));
         QuranData.ReciterItem r = filteredReciters.isEmpty() ? null : filteredReciters.get(Math.max(0, Math.min(selectedReciterIdx, filteredReciters.size() - 1)));
 
-        String sTitle = (isAr ? "سورة " + sm.nameAr : "Surah " + sm.nameEn);
+        String sTitle = text(R.string.surah_title,isAr?sm.nameAr:sm.nameEn);
         String rTitle = r != null ? r.cleanName : "";
         npSurahTv.setText(sTitle);
         npReciterTv.setText(rTitle);
-        npBadgeTv.setText(sm.getTypeLabel(isAr) + " • " + sm.ayahCount + (isAr ? " آية" : " verses") +
-            (r != null && selectedMoshaf().timed ? (isAr ? " • 🎯 مزامنة دقيقة للآيات" : " • 🎯 Precise Sync") : ""));
+        npBadgeTv.setText(text(r!=null && selectedMoshaf().timed ? R.string.synced_badge : R.string.surah_badge,
+            sm.getTypeLabel(isAr),verseCount(sm.ayahCount)));
 
         fbSurahTv.setText(sTitle);
         fbReciterTv.setText(rTitle);
@@ -2418,7 +2423,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
-    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+    public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateResponsiveLayoutMode();
         renderCurrentQuranTextView();

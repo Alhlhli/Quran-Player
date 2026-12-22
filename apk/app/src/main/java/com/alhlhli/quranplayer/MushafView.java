@@ -26,7 +26,7 @@ final class MushafView extends View {
         void play(int surah, int ayah);
         void page(int number);
     }
-    private final Listener listener;
+    private Listener listener;
     private final LruCache<Integer,Sheet> cache=new LruCache<>(8);
     private final Set<Integer> pending=new HashSet<>();
     private static final LruCache<String,Typeface> fonts=new LruCache<>(8);
@@ -57,12 +57,12 @@ final class MushafView extends View {
         int height;
         String description;
     }
-    MushafView(Context ctx, Listener listener) {
+    public MushafView(Context ctx) {
         super(ctx);
-        this.listener=listener;
         setFocusable(true);
         setClickable(true);
     }
+    void setListener(Listener listener) { this.listener=listener; }
     static JSONArray asset(Context ctx,String name) throws Exception {
         try(InputStream in=ctx.getAssets().open("reader/"+name+".json");
             ByteArrayOutputStream out=new ByteArrayOutputStream()) {
@@ -155,7 +155,7 @@ final class MushafView extends View {
         for(int i=0;i<count*2 && first+i<=align(high)+count-1;i++) prepare(first+i);
         Sheet current=cache.get(first);
         setContentDescription(current==null?"":current.description);
-        listener.page(first);
+        if(listener!=null) listener.page(first);
         if(getParent() instanceof ScrollView) {
             ScrollView sv=(ScrollView)getParent();
             sv.scrollTo(0,continuous?((first-low)/count)*rowHeight:0);
@@ -283,6 +283,7 @@ final class MushafView extends View {
         }
     }
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if(listener==null) return super.onTouchEvent(e);
         float x=e.getX(),y=e.getY();
         if(e.getActionMasked()==MotionEvent.ACTION_DOWN) {
             singleTouch=true;downX=x;downY=y;

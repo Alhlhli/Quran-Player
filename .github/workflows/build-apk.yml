@@ -42,14 +42,9 @@ jobs:
           tools="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
           echo "SIGNER=$tools" >> "$GITHUB_ENV"
           apk=apk/app/build/outputs/apk/release/app-release-unsigned.apk
-          if sha256sum apk/Quran-Player-Universal.apk | grep -q '^5cd3b62c28064f83ca1b7a562a602a8e17ae97a4dba8b7e50135322c487ec5cf '; then
-            # Only the first migration from the temporary debug certificate needs a fixture.
-            gradle -p apk assembleRelease -PupgradeFixture
-            cp "$apk" fixture.apk
-          else
-            cp apk/Quran-Player-Universal.apk previous.apk
-          fi
-          gradle -p apk assembleRelease
+          cp apk/Quran-Player-Universal.apk previous.apk
+          gradle -p apk lintDebug lintRelease assembleRelease
+          cat apk/app/build/reports/lint-results-{debug,release}.txt
           cp "$apk" unsigned.apk
           python3 -c 'import json; print(json.load(open("apk/app/build/outputs/apk/release/output-metadata.json"))["elements"][0]["versionName"])' > version.txt
           gradle --stop
@@ -68,7 +63,6 @@ jobs:
             "$SIGNER" sign --ks "$store" --ks-type PKCS12 --ks-key-alias quran \
               --ks-pass env:RELEASE_PASSWORD --key-pass env:RELEASE_PASSWORD --out "$2" "$1"
           }
-          if [[ -f fixture.apk ]]; then sign fixture.apk previous.apk; fi
           sign unsigned.apk Quran-Player-Universal.apk
           unset RELEASE_PASSWORD
           for file in previous.apk Quran-Player-Universal.apk; do
@@ -88,7 +82,12 @@ jobs:
           compression-level: 0
 
   upgrade:
+    name: Android API ${{ matrix.api }} upgrade
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [27, 30, 35]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -106,7 +105,7 @@ jobs:
       - name: Install, save bookmark, upgrade without clearing data and verify
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          api-level: 30
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: default
           profile: pixel_4
@@ -138,4 +137,4 @@ jobs:
           git tag "$tag"
           git push --atomic origin HEAD:main "refs/tags/$tag"
           gh release create "$tag" "$file" --verify-tag --title "مشغل القرآن الكريم $tag" \
-            --notes "إصدار بمفتاح توقيع ثابت. الإصدار 3.2 يستخدم توقيعًا مختلفًا ولا يقبل تحديثًا مباشرًا. اجتاز التطبيق اختبار التحديث مع الاحتفاظ بإشارة مرجعية على محاكي أندرويد."
+            --notes "إصدار بمفتاح توقيع ثابت. الإصدار 3.2 يستخدم توقيعًا مختلفًا ولا يقبل تحديثًا مباشرًا. نجح اختبار التحديث مع حفظ الإشارات المرجعية والتقليب في وضعي الصفحة والصفحتين على محاكيات أندرويد 8.1 و11 و15."

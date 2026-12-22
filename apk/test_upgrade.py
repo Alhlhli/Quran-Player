@@ -71,6 +71,19 @@ def bookmark():
     return saved, folded
 
 
+def languages():
+    tap(control("EN"))
+    tap(find(["Mushaf & Text"]))
+    control("Page 1")
+    tap(control("Reading options"))
+    control("Dim screen 0%")
+    adb("shell", "input", "keyevent", "4")
+    tap(control("×"))
+    tap(control("ع"))
+    find(["المصحف والنص"])
+    print("PASS: English reading resources and return to Arabic")
+
+
 def reader():
     tap(find(["المصحف والنص", "Mushaf & Text"]))
     control("صفحة 1", "Page 1")
@@ -106,7 +119,7 @@ def reader():
     tap(control(*menu))
     for labels, state in [(awake, "true"), (swipe, "false"), (ignore, "true")]:
         assert control(*labels).get("checked") == state, labels
-    assert any("%" in n.get("text", "") and "  0%" not in n.get("text", "") for n in screen())
+    assert any(re.search(r"[1-9]\d*%", n.get("text", "")) for n in screen())
     tap(control(*swipe))
     adb("shell", "input", "keyevent", "4")
     adb("shell", "input", "swipe", 200, 960, 880, 960, 350)
@@ -137,6 +150,7 @@ def test():
     launch()
     assert bookmark() == (saved, True)
     print(f"PASS: Android upgrade {old} -> {new}, saved bookmark preserved")
+    languages()
     reader()
 
 

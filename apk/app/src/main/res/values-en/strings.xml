@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Quran Player</string>
+    <string name="startup_error">Could not open the player. %1$s</string>
+    <string name="page">Page %1$s</string>
+    <string name="dimming">Dim screen %1$d%%</string>
+    <string name="surah_title">Surah %1$s</string>
+    <string name="surah_meta">%1$s • %2$s • Juz %3$d</string>
+    <string name="image_page">Page %1$d (%2$d / %3$d)</string>
+    <string name="surah_details">• Meaning %1$s\n• Mushaf order %2$d\n• Verses %3$d\n• Type %4$s\n• Juz %5$d\n• Revelation order %6$d\n• Start page %7$d</string>
+    <string name="storage_used">💾 Offline storage used %1$.2f MB</string>
+    <string name="download_progress">Downloading item %1$d / %2$d</string>
+    <string name="surah_badge">%1$s • %2$s</string>
+    <string name="synced_badge">%1$s • %2$s • 🎯 Precise sync</string>
+    <plurals name="verse_count">
+        <item quantity="one">%1$d verse</item>
+        <item quantity="other">%1$d verses</item>
+    </plurals>
+</resources>
