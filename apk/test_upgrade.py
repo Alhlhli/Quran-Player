@@ -122,7 +122,10 @@ def reader():
         assert control(*labels).get("checked") == state, labels
     assert any(re.search(r"[1-9]\d*%", n.get("text", "")) for n in screen())
     tap(control(*swipe))
+    assert control(*swipe).get("checked") == "true"
     adb("shell", "input", "keyevent", "4")
+    # A predictive-back dialog can still consume input until the reader has focus.
+    control("صفحة 1", "Page 1")
     adb("shell", "input", "swipe", 200, 960, 880, 960, 350)
     control("صفحة 2", "Page 2")
     tap(control("إظهار الأدوات", "Show tools"))
