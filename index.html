@@ -480,6 +480,19 @@
         <div class="qp-resize-bar"></div>
       </div>
 
+      <dialog id="readingSheet" aria-labelledby="readingTitle">
+        <form method="dialog"><strong id="readingTitle"></strong><button id="readingDone">✓</button></form>
+        <label><span id="dimLabel"></span><output id="dimValue" for="readingDim"></output></label>
+        <input id="readingDim" aria-labelledby="dimLabel" type="range" min="0" max="75" step="5">
+        <label><span id="awakeLabel"></span><input id="readingAwake" type="checkbox"></label>
+        <small role="status" id="awakeStatus"></small>
+        <label><span id="tapLabel"></span><select id="readingTap">
+          <option value="verse"></option><option value="play"></option><option value="tools"></option><option value="none"></option>
+        </select></label>
+        <label><span id="swipeLabel"></span><input id="readingSwipe" type="checkbox"></label>
+        <button id="readingTools"></button>
+      </dialog>
+      <div id="readingShade"></div>
       <!-- رأس اللوحة -->
       <div class="qp-header">
         <div class="qp-header-titles">
@@ -487,6 +500,8 @@
           <div class="qp-meta" id="qpMeta"></div>
         </div>
         <div class="qp-header-actions">
+          <button id="readingPlay" class="qp-close"></button>
+          <button id="readingMenu" class="qp-close" aria-haspopup="dialog">☼</button>
           <button id="bookOpen" hidden>عرض المصحف</button>
           <!-- أزرار تكبير وتصغير الخط الظاهرة دائماً في الجوال -->
           <div class="qp-mob-font-grp qp-mobile-only">
@@ -935,11 +950,11 @@
           <div class="bm-row">
             <button class="icon-btn" id="bmBtn" title="إضافة إشارة" aria-label="إضافة إشارة مرجعية">📑</button>
           </div>
-          <div class="sec-card" id="bmSection" style="display:none">
-            <h3 id="bmHeader">📌 الإشارات المرجعية</h3>
+          <details class="sec-card listening-section" id="bmSection" style="display:none">
+            <summary id="bmHeader">📌 الإشارات المرجعية</summary>
             <div id="bmList"></div>
             <button class="clear-btn" id="clearBmBtn">🗑️ مسح الإشارات</button>
-          </div>
+          </details>
 
           <!-- Recent -->
           <details class="sec-card listening-section" id="recentSection" style="display:none">

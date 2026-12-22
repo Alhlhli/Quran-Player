@@ -40,9 +40,73 @@ def installed_version():
     return int(re.search(r"versionCode=(\d+)", dump)[1])
 
 
+def tap(node):
+    x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", "input", "tap", (x + right) // 2, (y + bottom) // 2)
+
+
+def control(*labels):
+    for _ in range(4):
+        nodes = screen()
+        for node in nodes:
+            if node.get("text") in labels or node.get("content-desc") in labels:
+                return node
+        time.sleep(.5)
+    raise AssertionError((labels, [node.get("text", "")[:60] for node in nodes][:35]))
+
+
 def bookmark():
-    find(["الإشارات المرجعية المحفوظة", "Saved Bookmarks"])
-    return find(["(0:00)", "(00:00)"]).get("text")
+    labels = ["الإشارات المرجعية المحفوظة", "Saved Bookmarks"]
+    header = find(labels)
+    folded = "▾" in header.get("text")
+    if folded:
+        tap(header)
+    saved = find(["(0:00)", "(00:00)"]).get("text")
+    if folded:
+        header = find(labels)
+        assert "▴" in header.get("text")
+        tap(header)
+        assert "▾" in find(labels).get("text")
+        assert all(n.get("text") != saved for n in screen())
+    return saved, folded
+
+
+def reader():
+    tap(find(["المصحف والنص", "Mushaf & Text"]))
+    control("صفحة 1", "Page 1")
+    for start, end, expected in [(200, 880, 2), (880, 200, 1), (880, 200, 1)]:
+        adb("shell", "input", "swipe", start, 960, end, 960, 350)
+        control(f"صفحة {expected}", f"Page {expected}")
+    print("PASS: right, left and first-page boundary")
+    menu = ("راحة القراءة", "Reading options")
+    awake = ("إبقاء الشاشة مضاءة", "Keep screen awake")
+    swipe = ("تقليب الصفحات بالسحب", "Swipe to turn pages")
+    ignore = ("تجاهل اللمس", "Ignore taps")
+    tap(control(*menu))
+    tap(control(*awake))
+    tap(control(*swipe))
+    tap(control(*ignore))
+    slider = next(n for n in screen() if n.get("class") == "android.widget.SeekBar")
+    tap(slider)
+    adb("shell", "input", "keyevent", "4")
+    control("صفحة 1", "Page 1")
+    adb("shell", "input", "swipe", 200, 960, 880, 960, 350)
+    control("صفحة 1", "Page 1")
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
+    tap(find(["المصحف والنص", "Mushaf & Text"]))
+    tap(control(*menu))
+    for labels, state in [(awake, "true"), (swipe, "false"), (ignore, "true")]:
+        assert control(*labels).get("checked") == state, labels
+    assert any("%" in n.get("text", "") and "  0%" not in n.get("text", "") for n in screen())
+    tap(control(*swipe))
+    adb("shell", "input", "keyevent", "4")
+    adb("shell", "input", "swipe", 200, 960, 880, 960, 350)
+    control("صفحة 2", "Page 2")
+    tap(control("إظهار الأدوات", "Show tools"))
+    find(["النص القرآني", "Quran Text"])
+    assert adb("shell", "pidof", PACKAGE)
+    print("PASS: dimming preference, keep-awake, tap mode, swipe lock, persistence and tools")
 
 
 def test():
@@ -54,18 +118,18 @@ def test():
     old = installed_version()
     launch()
     add = find(["إشارة مرجعية", "Bookmark"])
-    x, y, right, bottom = map(int, re.findall(r"\d+", add.get("bounds")))
-    adb("shell", "input", "tap", (x + right) // 2, (y + bottom) // 2)
+    tap(add)
     time.sleep(2)
-    saved = bookmark()
+    saved, _ = bookmark()
     print("Created bookmark:", saved)
     adb("shell", "am", "force-stop", PACKAGE)
     print(adb("install", "--no-streaming", "-r", "Quran-Player-Universal.apk"))
     new = installed_version()
     assert new > old, (old, new)
     launch()
-    assert bookmark() == saved
+    assert bookmark() == (saved, True)
     print(f"PASS: Android upgrade {old} -> {new}, saved bookmark preserved")
+    reader()
 
 
 if __name__ == "__main__":

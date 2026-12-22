@@ -10,8 +10,8 @@ android {
         applicationId "com.alhlhli.quranplayer"
         minSdk 21
         targetSdk 35
-        versionCode project.hasProperty('upgradeFixture') ? 33 : 34
-        versionName project.hasProperty('upgradeFixture') ? "3.3.0-test" : "3.3.0-Native"
+        versionCode project.hasProperty('upgradeFixture') ? 33 : 35
+        versionName project.hasProperty('upgradeFixture') ? "3.3.0-test" : "3.4.0-Native"
         vectorDrawables.useSupportLibrary = true
     }
 

@@ -1176,7 +1176,8 @@
       /* ============ BOOKMARKS ============ */
       function addBm() {
         if (rIdx === null || mIdx === null || sIdx === null) return;
-        const note = prompt(T[lang].bmPrompt, '') || '';
+        const note = prompt(T[lang].bmPrompt, '');
+        if (note === null) return;
         bookmarks.push({
           ri: rIdx, mi: mIdx, si: sIdx,
           recId: reciters[rIdx]?.id ?? null,
@@ -1191,6 +1192,7 @@
       function loadBookmarks() { try { bookmarks = JSON.parse(ls('bm') || '[]'); } catch { bookmarks = []; } updateBm(); }
       function updateBm() {
         $('bmHeader').textContent = T[lang].bmHeader;
+        if (!bookmarks.length) bmSection.open = false;
         bmSection.style.display = bookmarks.length ? 'block' : 'none'; bmList.innerHTML = '';
         bookmarks.forEach((bm, idx) => {
           const { ri, mi, si } = resolveSavedIndices({
@@ -2600,8 +2602,8 @@
       }
 
       function closeTextPanel() {
-        reader.exit();
         textPanelOpen = false;
+        reader.exit();
         appLayout.classList.remove('text-open');
         appLayout.classList.add('text-closed');
         textViewBtn.classList.remove('active');
@@ -3845,6 +3847,7 @@
 
       /* ============ KEYBOARD ============ */
       document.addEventListener('keydown', e => {
+        if ($('readingSheet').open) return;
         // Escape يغلق الحوارات واللوحات المفتوحة — يعمل حتى داخل حقول الإدخال
         if (e.key === 'Escape') {
           const so = $('settingsOverlay'), sho = $('shareOverlay');
@@ -4154,7 +4157,10 @@
             const dy = e.changedTouches[0].clientY - ty0;
 
             if (startOnHeader) {
-              if (Math.abs(dy) > 60 && dy > 0 && Math.abs(dx) < 50) closeTextPanel();
+              if (dy > 60 && Math.abs(dx) < 50) {
+                if (reader.visible() && document.body.classList.contains('reading-mobile')) $('readingMenu').click();
+                else closeTextPanel();
+              }
               return;
             }
 
@@ -5190,7 +5196,84 @@ const reader = (() => {
     b.setAttribute('aria-label', b.title);
     if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed));
   }
+  const mobile = matchMedia('(max-width:767px), (pointer:coarse) and (max-height:540px)');
+  const sheet = $('readingSheet'), awake = $('readingAwake'), dim = $('readingDim');
+  const tap = $('readingTap'), swipe = $('readingSwipe');
+  const reading = () => mobile.matches && visible();
+  awake.checked = ls('readingAwake') === '1';
+  awake.disabled = !navigator.wakeLock;
+  dim.value = ls('readingDim') || '0';
+  tap.value = ls('readingTap') || 'verse';
+  if (!tap.value) tap.value = 'verse';
+  swipe.checked = ls('readingSwipe') !== '0';
+  let lock, requesting = false;
+  const needsLock = () => reading() && !document.hidden && awake.checked && !awake.disabled;
+  async function updateLock() {
+    if (!needsLock()) {
+      lock?.release().catch(()=>{});
+      lock = null;
+      $('awakeStatus').textContent = awake.disabled ? tr('غير متاح في هذا المتصفح','Unavailable in this browser') : '';
+    } else if (!lock && !requesting) {
+      requesting = true;
+      try {
+        const token = await navigator.wakeLock.request('screen');
+        if (!needsLock()) return await token.release();
+        lock = token;
+        $('awakeStatus').textContent = tr('مفعّل أثناء القراءة','Active while reading');
+        token.addEventListener('release', () => {
+          if (lock !== token) return;
+          lock = null;
+          $('awakeStatus').textContent = tr('أوقف النظام الميزة. أعد تفعيلها للمحاولة.','Released by system. Toggle to retry.');
+        });
+      } catch {
+        $('awakeStatus').textContent = tr('تعذّر إبقاء الشاشة مضاءة','Unable to keep screen awake');
+      } finally { requesting = false; }
+    }
+  }
+  function shade() {
+    $('readingShade').style.opacity = reading() ? Number(dim.value)/100 : 0;
+    $('dimValue').textContent = dim.value + '%';
+  }
+  function refreshReading() {
+    document.body.classList.toggle('reading-mobile',reading());
+    if (!reading() && sheet.open) sheet.close();
+    shade();
+    updateLock();
+    label('readingMenu','خيارات القراءة','Reading options');
+    label('readingPlay',audio.paused?'تشغيل':'إيقاف مؤقت',audio.paused?'Play':'Pause');
+    $('readingPlay').textContent = audio.paused?'▶':'Ⅱ';
+  }
+  $('readingPlay').onclick = () => playBtn.click();
+  $('readingMenu').onclick = () => {
+    $('readingTitle').textContent = tr('راحة القراءة','Reading options');
+    label('readingDone','تم','Done');
+    $('dimLabel').textContent = tr('تعتيم الشاشة','Dim screen');
+    $('awakeLabel').textContent = tr('إبقاء الشاشة مضاءة','Keep screen awake');
+    $('tapLabel').textContent = tr('عند لمس النص','Tap text');
+    [...tap.options].forEach((o,i)=>o.textContent = tr(['تشغيل الآية','تشغيل أو إيقاف','إظهار الأدوات وإخفاؤها','تجاهل اللمس'][i],
+      ['Play verse','Play or pause','Toggle tools','Ignore taps'][i]));
+    $('swipeLabel').textContent = tr('تقليب الصفحات بالسحب','Swipe to turn pages');
+    $('readingTools').textContent = qpBarsCollapsed ? tr('إظهار جميع الأدوات','Show all tools') : tr('قراءة بلا أشرطة','Hide toolbars');
+    updateLock();
+    sheet.showModal();
+  };
+  $('readingTools').onclick = () => { sheet.close(); qpCornerToggleBtn.click(); };
+  dim.oninput = shade;
+  for (const el of [awake,dim,tap,swipe]) el.onchange = () => {
+    lsSave(el.id,el.type === 'checkbox' ? Number(el.checked) : el.value);
+    if (el === awake) updateLock();
+  };
+  document.addEventListener('visibilitychange',updateLock);
+  mobile.addEventListener('change',refreshReading);
+  stage.addEventListener('click',e => {
+    if (!reading() || tap.value === 'verse' || !e.target.closest('.leaf')) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    if (tap.value === 'tools') qpCornerToggleBtn.click();
+    if (tap.value === 'play') playBtn.click();
+  },true);
   function controls() {
+    refreshReading();
     const active = enabled();
     panel.classList.toggle('book-on', active && currentQpTab === 'text');
     bar.hidden = !active;
@@ -5263,11 +5346,15 @@ const reader = (() => {
   function layout(wrap) {
     if (!wrap || !stage.clientHeight || !stage.clientWidth) return;
     const count = wrap.children.length;
-    const w = (stage.clientWidth - 12) / count;
+    const compact = reading() && qpBarsCollapsed;
+    const w = (stage.clientWidth - (compact ? 2 : 12)) / count;
     const h = stage.clientHeight - 12;
     const width = Math.max(1,Math.floor((fit === 'width' ? w : Math.min(w,h * .715)) * zoom));
     wrap.style.setProperty('--leaf-width',width+'px');
-    wrap.style.setProperty('--leaf-height',Math.round(width / .715)+'px');
+    const paperHeight = width / .715;
+    const height = compact && count === 1 && fit === 'page' && zoom === 1
+      ? Math.min(h, paperHeight * 1.45) : paperHeight;
+    wrap.style.setProperty('--leaf-height',Math.round(height)+'px');
     wrap.classList.add('measuring');
     const readings = Array.from(wrap.children, leaf => {
       const box = leaf.querySelector('.leaf-text');
@@ -5279,9 +5366,11 @@ const reader = (() => {
     wrap.classList.remove('measuring');
     for (const {leaf,lines,widths,row,available} of readings) {
       if (!lines.length || !row) continue;
+      // Increase leading on tall phones without stretching the glyphs.
+      const typeRow = row * Math.min(1, paperHeight * 1.06 / height);
       const fs = textFaces[currentScript]
-        ? row * (currentScript === 'makkah' ? .52 : .56)
-        : Math.min(row * .61, available / Math.max(...widths) * 1.14);
+        ? typeRow * (currentScript === 'makkah' ? .52 : .56)
+        : Math.min(typeRow * .61, available / Math.max(...widths) * 1.14);
       leaf.style.setProperty('--row', row+'px');
       leaf.style.setProperty('--book-fs', fs+'px');
       lines.forEach((line,i) => {
@@ -5498,12 +5587,15 @@ const reader = (() => {
   let start, wheelAt = 0;
   const canPan = () => stage.scrollHeight > stage.clientHeight+2 || stage.scrollWidth > stage.clientWidth+2;
   stage.addEventListener('touchstart',e => { start = e.touches.length === 1 ? e.touches[0] : null; },{passive:true});
+  stage.addEventListener('touchcancel',()=>{ start = null; });
   stage.addEventListener('touchend',e => {
-    if (!visible() || !start) return;
+    if (!visible() || !start || (reading() && !swipe.checked)) return;
     const dx = e.changedTouches[0].clientX - start.clientX, dy = e.changedTouches[0].clientY - start.clientY;
-    if (canPan() && (!vertical ? stage.scrollWidth > stage.clientWidth + 2 :
-      (dy>0 ? stage.scrollTop > 1 : stage.scrollTop+stage.clientHeight < stage.scrollHeight-1))) return;
-    if (Math.abs(vertical?dy:dx) > Math.max(38, Math.abs(vertical?dx:dy))) turn(Math.sign(vertical?-dy:dx));
+    start = null;
+    const horizontal = Math.abs(dx) > Math.max(38, Math.abs(dy)*1.2);
+    if (horizontal && stage.scrollWidth <= stage.clientWidth+2) turn(Math.sign(dx));
+    else if (vertical && Math.abs(dy) > Math.max(38, Math.abs(dx)*1.2) &&
+      (dy>0 ? stage.scrollTop <= 1 : stage.scrollTop+stage.clientHeight >= stage.scrollHeight-1)) turn(-Math.sign(dy));
   },{passive:true});
   stage.addEventListener('wheel',e => {
     if (!visible() || e.ctrlKey) return;

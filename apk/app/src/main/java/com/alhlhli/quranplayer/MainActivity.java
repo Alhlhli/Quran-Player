@@ -150,7 +150,7 @@ public class MainActivity extends AppCompatActivity {
     private ImageView mushafPageImageView;
     private TextView mushafPageLabelTv;
     private List<Integer> mushafPagesList = new ArrayList<>();
-    private int currentMushafPageIdx = 0;
+    private int currentMushafPageIdx = 0, imageRequest;
 
     // Info Tab Views
     private ScrollView qpInfoScrollView;
@@ -161,7 +161,12 @@ public class MainActivity extends AppCompatActivity {
     private TextView fbSurahTv, fbReciterTv, fbTimeTv;
     private Button fbPlayBtn, fbPrevBtn, fbNextBtn, fbRepeatBtn;
     private ProgressBar fbProgressBar;
-    private boolean toolsCollapsed = false;
+    private boolean toolsCollapsed;
+    private LinearLayout readingBar, readerTools;
+    private View appHeader, readingShade;
+    private Button readingPlay, comfort;
+    private TextView readingPage;
+    private int tapMode;
 
     private boolean suppressSpinnerEvents = false;
     private final Random random = new Random();
@@ -177,7 +182,7 @@ public class MainActivity extends AppCompatActivity {
         pal = ThemeManager.getPalette(currentTheme);
 
         Window window = getWindow();
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        tapMode=prefs.getInt("readingTap",0);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -277,7 +282,8 @@ public class MainActivity extends AppCompatActivity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 1. Top Action Bar (Theme Dots, Dark/Light, Settings, Share, Lang, Collapse)
-        masterVertical.addView(buildTopHeaderBar(), new LinearLayout.LayoutParams(
+        appHeader=buildTopHeaderBar();
+        masterVertical.addView(appHeader, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // 2. Mobile Tab Switcher (🎵 المشغل | 📖 المصحف والنص) - Shown on phones in portrait
@@ -307,13 +313,23 @@ public class MainActivity extends AppCompatActivity {
         buildPlayerColumn();
         buildQuranPanelColumn();
 
-        updateResponsiveLayoutMode();
 
         // 4. Bottom Floating Mini-Player Bar
         floatingBar = buildFloatingMiniPlayer();
         masterVertical.addView(floatingBar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        readingShade=new View(this);
+        readingShade.setBackgroundColor(0xff000000);
+        readingShade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        rootContainer.addView(readingShade,new FrameLayout.LayoutParams(-1,-1));
+        if(Build.VERSION.SDK_INT>=35) rootContainer.setOnApplyWindowInsetsListener((view,insets)->{
+            android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars() |
+                android.view.WindowInsets.Type.displayCutout());
+            view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+            return insets;
+        });
+        updateResponsiveLayoutMode();
         wirePlayerControlEvents();
         setContentView(rootContainer);
     }
@@ -649,16 +665,13 @@ public class MainActivity extends AppCompatActivity {
         playerContentCol.addView(actionsRow, makeCardLp());
 
         // Bookmarks & Listening Stats Container
-        bookmarksContainer = new LinearLayout(this);
-        bookmarksContainer.setOrientation(LinearLayout.VERTICAL);
-        playerContentCol.addView(bookmarksContainer);
-        recentContainer=fold(isAr?"آخر ما استمعت إليه":"Recently played",true);
-        statsContainer=fold(isAr?"إحصائيات الاستماع":"Listening statistics",false);
-
+        bookmarksContainer=fold(isAr?"📌 الإشارات المرجعية المحفوظة":"📌 Saved Bookmarks",this::refreshBookmarksView);
+        recentContainer=fold(isAr?"آخر ما استمعت إليه":"Recently played",()->refreshListening(recentContainer,true));
+        statsContainer=fold(isAr?"إحصائيات الاستماع":"Listening statistics",()->refreshListening(statsContainer,false));
     }
 
     private long lastTick, listened, persisted;
-    private LinearLayout fold(String title,boolean recent) {
+    private LinearLayout fold(String title,Runnable refresh) {
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setVisibility(View.GONE);
@@ -669,7 +682,7 @@ public class MainActivity extends AppCompatActivity {
             boolean open=body.getVisibility()!=View.VISIBLE;
             body.setVisibility(open?View.VISIBLE:View.GONE);
             header.setText(title+(open?"  ▴":"  ▾"));
-            if(open) refreshListening(body,recent);
+            if(open) refresh.run();
         });
         playerContentCol.addView(header,makeCardLp());
         playerContentCol.addView(body,makeCardLp());
@@ -685,12 +698,7 @@ public class MainActivity extends AppCompatActivity {
                 int n=Integer.parseInt(fields[0]);
                 String label=(isAr?QuranData.NAMES_AR[n-1]:QuranData.NAMES_EN[n-1])+" • "+fields[2];
                 box.addView(makeActionButton(label,()->{
-                    preferred=fields[1];reciterSearchEt.setText("");filterReciters("");
-                    if(!selectedMoshaf().id.equals(preferred)) {
-                        Toast.makeText(this,isAr?"التسجيل غير متاح":"Recording unavailable",Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    selectSurahByNumber(n,true);
+                    if(chooseRecording(fields[1])) selectSurahByNumber(n,true);
                 }));
             }
             if(box.getChildCount()>0) {applyPaletteRecursive(box);return;}
@@ -737,6 +745,20 @@ public class MainActivity extends AppCompatActivity {
         quranPanelCol.setOrientation(LinearLayout.VERTICAL);
         quranPanelCol.setPadding(dp(8), dp(4), dp(8), dp(8));
 
+        readingBar=new LinearLayout(this);
+        readingBar.setGravity(Gravity.CENTER_VERTICAL);
+        readingPage=new TextView(this);
+        readingPage.setGravity(Gravity.CENTER);
+        readingPage.setSingleLine();
+        readingBar.addView(readingPage,new LinearLayout.LayoutParams(0,-2,1));
+        readingPlay=readingButton("▶",isAr?"تشغيل":"Play",this::togglePlayPause);
+        readingButton("☼",isAr?"راحة القراءة":"Reading options",this::readingOptions);
+        readingButton("☰",isAr?"إظهار الأدوات":"Show tools",this::toggleToolsCollapse);
+        readingButton("×",isAr?"المشغل":"Player",()->switchMobileTab("player"));
+        quranPanelCol.addView(readingBar);
+        readerTools=new LinearLayout(this);
+        readerTools.setOrientation(LinearLayout.VERTICAL);
+        quranPanelCol.addView(readerTools);
         // 1. Quran Panel Header (Title + A-/A+ Font Zoom + Search Toggle + Collapse Tools Button)
         LinearLayout qpHeader = new LinearLayout(this);
         qpHeader.setOrientation(LinearLayout.HORIZONTAL);
@@ -767,11 +789,14 @@ public class MainActivity extends AppCompatActivity {
         });
         Button cornerCollapseBtn = makeIconBtn("🔼", this::toggleToolsCollapse);
 
+        comfort=makeIconBtn("☼",this::readingOptions);
+        comfort.setContentDescription(isAr?"راحة القراءة":"Reading options");
+        qpHeader.addView(comfort,makeSmallBtnLp());
         qpHeader.addView(fontMinusBtn, makeSmallBtnLp());
         qpHeader.addView(fontPlusBtn, makeSmallBtnLp());
         qpHeader.addView(searchToggleBtn, makeSmallBtnLp());
         qpHeader.addView(cornerCollapseBtn, makeSmallBtnLp());
-        quranPanelCol.addView(qpHeader);
+        readerTools.addView(qpHeader);
 
         // 2. Quick Mobile Reciter & Surah Selectors inside Quran Screen
         LinearLayout mobSelectorsRow = new LinearLayout(this);
@@ -783,7 +808,7 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout.LayoutParams msLp = new LinearLayout.LayoutParams(0, dp(38), 1f);
         msLp.setMargins(dp(4), 0, 0, 0);
         mobSelectorsRow.addView(qpMobSurahSpinner, msLp);
-        quranPanelCol.addView(mobSelectorsRow);
+        readerTools.addView(mobSelectorsRow);
 
         // 3. Quran Panel Mode Tabs: 📖 النص | 🖼️ المصحف المصور | ℹ️ معلومات السورة
         LinearLayout qpTabsRow = new LinearLayout(this);
@@ -796,7 +821,7 @@ public class MainActivity extends AppCompatActivity {
         qpTabsRow.addView(qpTabMushafBtn, makeMarginLp(0, dp(36), 4));
         ((LinearLayout.LayoutParams) qpTabMushafBtn.getLayoutParams()).weight = 1f;
         qpTabsRow.addView(qpTabInfoBtn, new LinearLayout.LayoutParams(0, dp(36), 1f));
-        quranPanelCol.addView(qpTabsRow);
+        readerTools.addView(qpTabsRow);
 
         // 4. Script & Layout Options Bar (Horizontal Scrollable Pill Buttons)
         HorizontalScrollView optsScroll = new HorizontalScrollView(this);
@@ -830,7 +855,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         optsScroll.addView(qpOptsBar);
-        quranPanelCol.addView(optsScroll);
+        readerTools.addView(optsScroll);
 
         // 5. Search inside Surah Bar
         qpSearchWrap = new LinearLayout(this);
@@ -843,7 +868,7 @@ public class MainActivity extends AppCompatActivity {
         qpSearchEt.setSingleLine(true);
         qpSearchWrap.addView(qpSearchEt, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
-        quranPanelCol.addView(qpSearchWrap);
+        readerTools.addView(qpSearchWrap);
 
         qpSearchEt.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -855,7 +880,7 @@ public class MainActivity extends AppCompatActivity {
 
         // 6. Colored Tajweed Rules Legend (Auto-hides after 3 seconds when Tajweed mode is selected!)
         tajweedLegendBox = buildTajweedLegendBox();
-        quranPanelCol.addView(tajweedLegendBox);
+        readerTools.addView(tajweedLegendBox);
 
         // 7. Main Content Panes (Text Scroll / Mushaf Image / Surah Info)
         FrameLayout panesFrame = new FrameLayout(this);
@@ -869,7 +894,14 @@ public class MainActivity extends AppCompatActivity {
             if(b-t!=ob-ot || r-l!=or-ol) v.post(()->book.requestLayout());
         });
         book=new MushafView(this,new MushafView.Listener(){
-            public void turn(int delta){navigateTextPage(delta);}
+            public void turn(int delta){
+                if(prefs.getBoolean("readingSwipe",true)) navigateTextPage(delta);
+            }
+            public boolean interceptTap(){
+                if(tapMode==1) togglePlayPause();
+                if(tapMode==2) toggleToolsCollapse();
+                return tapMode!=0;
+            }
             public void play(int n,int a){
                 if(n!=selectedSurahNum) selectSurahByNumber(n,false);
                 if(isPrepared && playingSurah==n && recording.equals(selectedMoshaf().id)) seekToAyahNumber(a);
@@ -878,6 +910,7 @@ public class MainActivity extends AppCompatActivity {
             public void page(int p){
                 if(qpPageLabelTv==null)return;
                 bookPage=p;
+                readingPage.setText((isAr?"صفحة ":"Page ")+p);
                 qpPageLabelTv.setText(p+(twoPages && "mushaf".equals(mushafPageDist)?" – "+(p+1):"")+" / 604");
             }
         });
@@ -1075,14 +1108,30 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateResponsiveLayoutMode() {
         mainSplitLayout.removeAllViews();
-        if (isTabletOrLandscape()) {
+        boolean reading="text".equals(currentQpTab) && ("quran".equals(activeMobileTab) || isTabletOrLandscape());
+        toolsCollapsed=reading && prefs.getBoolean("compactReader",getResources().getConfiguration().smallestScreenWidthDp<600)
+            && "quran".equals(activeMobileTab);
+        updatePageNavigation();
+        readingBar.setVisibility(toolsCollapsed?View.VISIBLE:View.GONE);
+        readerTools.setVisibility(toolsCollapsed?View.GONE:View.VISIBLE);
+        appHeader.setVisibility(toolsCollapsed?View.GONE:View.VISIBLE);
+        floatingBar.setVisibility(toolsCollapsed?View.GONE:View.VISIBLE);
+        int pad=toolsCollapsed?0:dp(8);
+        quranPanelCol.setPadding(pad,pad/2,pad,pad);
+        comfort.setVisibility("text".equals(currentQpTab)?View.VISIBLE:View.GONE);
+        updateComfort(reading);
+        if(toolsCollapsed){
+            mobileTabStrip.setVisibility(View.GONE);
+            quranPanelCol.setVisibility(View.VISIBLE);
+            mainSplitLayout.addView(quranPanelCol,new LinearLayout.LayoutParams(-1,-1));
+        } else if (isTabletOrLandscape()) {
             mobileTabStrip.setVisibility(View.GONE);
             playerScrollView.setVisibility(View.VISIBLE);
             quranPanelCol.setVisibility(View.VISIBLE);
             mainSplitLayout.addView(quranPanelCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.35f));
             mainSplitLayout.addView(playerScrollView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f));
         } else {
-            mobileTabStrip.setVisibility(toolsCollapsed ? View.GONE : View.VISIBLE);
+            mobileTabStrip.setVisibility(View.VISIBLE);
             mainSplitLayout.addView(playerScrollView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             mainSplitLayout.addView(quranPanelCol, new LinearLayout.LayoutParams(
@@ -1098,21 +1147,93 @@ public class MainActivity extends AppCompatActivity {
         applyPaletteToViews();
     }
 
+    private Button readingButton(String icon,String description,Runnable action){
+        Button button=makeIconBtn(icon,action);
+        button.setContentDescription(description);
+        button.setTextSize(19);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(44),dp(44));
+        lp.setMargins(dp(2),0,dp(2),0);
+        readingBar.addView(button,lp);
+        return button;
+    }
+
     private void toggleToolsCollapse() {
-        toolsCollapsed = !toolsCollapsed;
-        qpOptsBar.setVisibility(toolsCollapsed ? View.GONE : View.VISIBLE);
-        floatingBar.setVisibility(toolsCollapsed ? View.GONE : View.VISIBLE);
-        if (!isTabletOrLandscape()) {
-            mobileTabStrip.setVisibility(toolsCollapsed ? View.GONE : View.VISIBLE);
+        if(!"text".equals(currentQpTab)) { switchQpTab("text"); return; }
+        activeMobileTab="quran";
+        prefs.edit().putBoolean("compactReader",!toolsCollapsed).apply();
+        updateResponsiveLayoutMode();
+    }
+
+    private void updateComfort(boolean reading){
+        readingShade.setAlpha(reading?prefs.getInt("readingDim",0)/100f:0f);
+        rootContainer.setKeepScreenOn(reading && prefs.getBoolean("readingAwake",false));
+    }
+
+    private void readingOptions(){
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20),dp(8),dp(20),dp(8));
+        TextView label=new TextView(this);
+        String dimTitle=isAr?"تعتيم الشاشة  ":"Dim screen  ";
+        SeekBar dim=new SeekBar(this);
+        dim.setMax(75);
+        dim.setProgress(prefs.getInt("readingDim",0));
+        label.setText(dimTitle+dim.getProgress()+"%");
+        dim.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar bar,int n,boolean user){
+                label.setText(dimTitle+n+"%");
+                prefs.edit().putInt("readingDim",n).apply();
+                updateComfort(true);
+            }
+            public void onStartTrackingTouch(SeekBar bar){}
+            public void onStopTrackingTouch(SeekBar bar){}
+        });
+        box.addView(label);
+        box.addView(dim,-1,dp(48));
+        addReadingSwitch(box,"readingAwake",isAr?"إبقاء الشاشة مضاءة":"Keep screen awake",false);
+        addReadingSwitch(box,"readingSwipe",isAr?"تقليب الصفحات بالسحب":"Swipe to turn pages",true);
+        TextView taps=new TextView(this);
+        taps.setText(isAr?"عند لمس النص":"Tap text");
+        box.addView(taps);
+        android.widget.RadioGroup group=new android.widget.RadioGroup(this);
+        String[] names=isAr?new String[]{"تشغيل الآية","تشغيل أو إيقاف","إظهار الأدوات وإخفاؤها","تجاهل اللمس"}:
+            new String[]{"Play verse","Play or pause","Toggle tools","Ignore taps"};
+        for(int i=0;i<names.length;i++){
+            android.widget.RadioButton button=new android.widget.RadioButton(this);
+            button.setText(names[i]);
+            button.setId(View.generateViewId());
+            group.addView(button,-1,dp(46));
+            if(i==tapMode) group.check(button.getId());
         }
-        renderCurrentQuranTextView();
+        group.setOnCheckedChangeListener((g,id)->{
+            tapMode=g.indexOfChild(g.findViewById(id));
+            prefs.edit().putInt("readingTap",tapMode).apply();
+        });
+        box.addView(group);
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(isAr?"راحة القراءة":"Reading options")
+            .setView(scroll).setPositiveButton(isAr?"تم":"Done",null).create();
+        dialog.show();
+        dialog.getWindow().setDimAmount(0f);
+    }
+
+    private void addReadingSwitch(LinearLayout box,String key,String title,boolean initial){
+        android.widget.Switch toggle=new android.widget.Switch(this);
+        toggle.setText(title);
+        toggle.setChecked(prefs.getBoolean(key,initial));
+        toggle.setOnCheckedChangeListener((v,value)->{
+            prefs.edit().putBoolean(key,value).apply();
+            updateComfort(true);
+        });
+        box.addView(toggle,-1,dp(50));
     }
 
     private void switchQpTab(String tab) {
         currentQpTab = tab;
+        updateResponsiveLayoutMode();
         qpTextScrollView.setVisibility("text".equals(tab) ? View.VISIBLE : View.GONE);
-        qpOptsBar.setVisibility("text".equals(tab) && !toolsCollapsed ? View.VISIBLE : View.GONE);
-        qpPageNavBar.setVisibility("text".equals(tab) && "pages".equals(textPageMode) ? View.VISIBLE : View.GONE);
+        qpOptsBar.setVisibility("text".equals(tab) ? View.VISIBLE : View.GONE);
         qpMushafPane.setVisibility("mushaf".equals(tab) ? View.VISIBLE : View.GONE);
         qpInfoScrollView.setVisibility("info".equals(tab) ? View.VISIBLE : View.GONE);
 
@@ -1220,6 +1341,18 @@ public class MainActivity extends AppCompatActivity {
         qpMobSurahSpinner.setSelection(selPos);
         suppressSpinnerEvents = false;
         updateNowPlayingHeader();
+    }
+
+    private boolean chooseRecording(String id) {
+        for(QuranData.ReciterItem r:reciters) for(QuranData.MoshafItem m:r.moshafs) {
+            if(!m.id.equals(id)) continue;
+            preferred=id;
+            if(reciterSearchEt.length()>0) reciterSearchEt.setText("");
+            else filterReciters("");
+            return true;
+        }
+        Toast.makeText(this,isAr?"التسجيل غير متاح":"Recording unavailable",Toast.LENGTH_SHORT).show();
+        return false;
     }
 
     private void filterReciters(String query) {
@@ -1388,7 +1521,6 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        refreshBookmarksView();
     }
 
     // ==================== NATIVE MEDIAPLAYER & PRECISION SYNC ====================
@@ -1404,7 +1536,7 @@ public class MainActivity extends AppCompatActivity {
         mediaPlayer.setOnSeekCompleteListener(mp-> { audioPage=0; syncText(); });
         mediaPlayer.setOnCompletionListener(mp -> onAudioSurahCompleted());
         mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-            isPlaying = false;
+            isPrepared = isPlaying = false;
             updateTransportButtonsUI();
             statusTv.setText(isAr ? "⚠️ تعذر تشغيل الملف الصوتي (تحقق من الاتصال)" : "⚠️ Audio playback error");
             return true;
@@ -1415,6 +1547,10 @@ public class MainActivity extends AppCompatActivity {
         return filteredReciters.get(selectedReciterIdx).moshafs.get(selectedMoshafIdx);
     }
     private void startSelectedPlayback(int seekAyah) {
+        startSelectedPlayback(seekAyah,0);
+    }
+
+    private void startSelectedPlayback(int seekAyah,int resumeMs) {
         if(filteredReciters.isEmpty()) return;
         QuranData.ReciterItem r=filteredReciters.get(selectedReciterIdx);
         QuranData.MoshafItem m=selectedMoshaf();
@@ -1441,13 +1577,13 @@ public class MainActivity extends AppCompatActivity {
             NativeNetAndCache.runUi(()->{
                 if(playbackId!=id) return;
                 currentTimings=times;
-                if(seekAyah>0) prepareAudio(id,n,r,m,seekAyah);
+                if(seekAyah>0) prepareAudio(id,n,r,m,seekAyah,0);
                 else syncText();
             });
         });
-        if(seekAyah<=0) prepareAudio(id,n,r,m,0);
+        if(seekAyah<=0) prepareAudio(id,n,r,m,0,resumeMs);
     }
-    private void prepareAudio(int id,int n,QuranData.ReciterItem r,QuranData.MoshafItem m,int seekAyah) {
+    private void prepareAudio(int id,int n,QuranData.ReciterItem r,QuranData.MoshafItem m,int seekAyah,int resumeMs) {
         String url=m.url(n);
         File cached=NativeNetAndCache.getCachedAudioFileIfPresent(this,url);
         try {
@@ -1457,6 +1593,7 @@ public class MainActivity extends AppCompatActivity {
                 isPrepared=true;
                 applyVolumeToPlayer();applySpeedToPlayer();
                 if(seekAyah>0) seekToAyahNumber(seekAyah);
+                else if(resumeMs>0) mp.seekTo(resumeMs);
                 mp.start();isPlaying=true;
                 remember(n,r.cleanName,m.id);
                 updateTransportButtonsUI();
@@ -1613,10 +1750,15 @@ public class MainActivity extends AppCompatActivity {
         renderCurrentQuranTextView();
     }
 
+    private void updatePageNavigation(){
+        boolean show=!toolsCollapsed && "pages".equals(textPageMode) && "text".equals(currentQpTab);
+        qpPageNavBar.setVisibility(show?View.VISIBLE:View.GONE);
+    }
+
     private void renderCurrentQuranTextView() {
         if(book==null || currentSurahPageRanges.isEmpty()) return;
         boolean pages="pages".equals(textPageMode);
-        qpPageNavBar.setVisibility(pages && "text".equals(currentQpTab)?View.VISIBLE:View.GONE);
+        updatePageNavigation();
         book.configure(selectedSurahNum,bookPage,currentSurahPageRanges.get(0)[2],
             currentSurahPageRanges.get(currentSurahPageRanges.size()-1)[2],currentScript,pal,
             twoPages,!pages,vertical,fitPage,qpFontSize,"mushaf".equals(mushafPageDist));
@@ -1688,9 +1830,11 @@ public class MainActivity extends AppCompatActivity {
             mushafPageImageView.clearColorFilter();
         }
 
+        int request=++imageRequest, source=mushafSourceIdx;
         NativeNetAndCache.runBg(() -> {
-            final Bitmap bm = NativeNetAndCache.loadMushafPageBitmapSync(this, mushafSourceIdx, pageNum);
+            final Bitmap bm = NativeNetAndCache.loadMushafPageBitmapSync(this, source, pageNum);
             NativeNetAndCache.runUi(() -> {
+                if(request!=imageRequest || isDestroyed()) return;
                 if (bm != null) {
                     mushafPageImageView.setImageBitmap(bm);
                 } else {
@@ -2087,35 +2231,55 @@ public class MainActivity extends AppCompatActivity {
     private void addCurrentBookmark() {
         QuranData.SurahMeta sm = allSurahs.get(selectedSurahNum - 1);
         QuranData.ReciterItem r = filteredReciters.isEmpty() ? null : filteredReciters.get(selectedReciterIdx);
-        int posSec = (mediaPlayer != null && isPrepared) ? (mediaPlayer.getCurrentPosition() / 1000) : 0;
-        String entry = selectedSurahNum + "|" + (isAr ? sm.nameAr : sm.nameEn) + "|" + (r != null ? r.cleanName : "") + "|" + posSec;
+        if(r==null) return;
+        String source=selectedMoshaf().id;
+        int posSec = isPrepared && playingSurah==selectedSurahNum && source.equals(recording)
+            ? mediaPlayer.getCurrentPosition()/1000 : 0;
+        String entry = selectedSurahNum + "|" + (isAr ? sm.nameAr : sm.nameEn) + "|" + r.cleanName + "|" + posSec + "|" + source;
         String existing = prefs.getString("bookmarks_list", "");
         prefs.edit().putString("bookmarks_list", entry + (existing.isEmpty() ? "" : (";" + existing))).apply();
-        refreshBookmarksView();
+        if(bookmarksContainer.isShown()) refreshBookmarksView();
         Toast.makeText(this, isAr ? "✅ تمت إضافة الإشارة المرجعية" : "✅ Bookmark added", Toast.LENGTH_SHORT).show();
     }
 
     private void refreshBookmarksView() {
         bookmarksContainer.removeAllViews();
         String raw = prefs.getString("bookmarks_list", "");
-        if (raw == null || raw.isEmpty()) return;
+        if (raw.isEmpty()) {
+            TextView empty=new TextView(this);
+            empty.setText(isAr?"لم تحفظ أي إشارة بعد":"No saved bookmarks yet");
+            bookmarksContainer.addView(empty);
+            applyPaletteRecursive(empty);
+            return;
+        }
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
         card.setTag("card");
 
-        TextView header = new TextView(this);
-        header.setText(isAr ? "📌 الإشارات المرجعية المحفوظة:" : "📌 Saved Bookmarks:");
-        header.setTypeface(Typeface.DEFAULT_BOLD);
-        card.addView(header);
-
         for (String item : raw.split(";")) {
             String[] p = item.split("\\|");
             if (p.length < 4) continue;
-            final int sNum = Integer.parseInt(p[0]);
-            String label = "📖 " + p[1] + " — " + p[2] + " (" + formatTimeMs(Integer.parseInt(p[3]) * 1000L) + ")";
-            Button b = makeActionButton(label, () -> selectSurahByNumber(sNum, true));
+            int sNum, position;
+            try {
+                sNum=Integer.parseInt(p[0]);
+                int seconds=Integer.parseInt(p[3]);
+                if(seconds<0 || seconds>Integer.MAX_VALUE/1000) continue;
+                position=seconds*1000;
+            } catch(NumberFormatException invalid){continue;}
+            if(sNum<1 || sNum>114) continue;
+            String label = "📖 " + p[1] + " — " + p[2] + " (" + formatTimeMs(position) + ")";
+            Button b = makeActionButton(label, () -> {
+                String source=p.length>=5?p[4]:"";
+                if(source.isEmpty()) {
+                    for(QuranData.ReciterItem r:reciters)
+                        if(r.cleanName.equals(p[2]) && !r.moshafs.isEmpty()) {source=r.moshafs.get(0).id;break;}
+                }
+                if(!source.isEmpty() && !chooseRecording(source)) return;
+                selectSurahByNumber(sNum,false);
+                startSelectedPlayback(0,position);
+            });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
             lp.setMargins(0, dp(4), 0, 0);
             card.addView(b, lp);
@@ -2138,12 +2302,11 @@ public class MainActivity extends AppCompatActivity {
                     float dx = event.getX() - x0;
                     float dy = event.getY() - y0;
                     if (Math.abs(dx) > dp(65) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                        boolean isNext = isAr ? (dx > 0) : (dx < 0);
-                        navigateMushafImagePage(isNext ? +1 : -1);
+                        if(prefs.getBoolean("readingSwipe",true)) navigateMushafImagePage(dx>0?1:-1);
                         return true;
                     }
                 }
-                return false;
+                return true;
             }
         });
     }
@@ -2168,6 +2331,8 @@ public class MainActivity extends AppCompatActivity {
         tickHandler.removeCallbacks(wordTick);
         if(isPlaying) tickHandler.post(wordTick);
         playBtn.setText(isPlaying ? (isAr ? "⏸ إيقاف" : "⏸ Pause") : (isAr ? "▶ تشغيل" : "▶ Play"));
+        readingPlay.setText(isPlaying?"Ⅱ":"▶");
+        readingPlay.setContentDescription(isPlaying?(isAr?"إيقاف مؤقت":"Pause"):(isAr?"تشغيل":"Play"));
         fbPlayBtn.setText(isPlaying ? "⏸" : "▶");
         repeatBtn.setText(getRepeatLabel());
         muteBtn.setText(isMuted ? "🔇" : "🔊");
@@ -2273,7 +2438,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        if (!isTabletOrLandscape() && "quran".equals(activeMobileTab)) {
+        if (toolsCollapsed || (!isTabletOrLandscape() && "quran".equals(activeMobileTab))) {
             switchMobileTab("player");
             return;
         }

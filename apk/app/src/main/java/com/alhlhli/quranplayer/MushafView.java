@@ -22,6 +22,7 @@ import java.util.Set;
 final class MushafView extends View {
     interface Listener {
         void turn(int delta);
+        boolean interceptTap();
         void play(int surah, int ayah);
         void page(int number);
     }
@@ -37,6 +38,7 @@ final class MushafView extends View {
     private final Set<Integer> lit=new HashSet<>();
     private String mode="qcf";
     private boolean continuous, vertical, fit, shared;
+    private boolean singleTouch;
     private float zoom=1, downX, downY;
 
     private static final class Token {
@@ -52,6 +54,7 @@ final class MushafView extends View {
     private static final class Sheet {
         final List<Line> lines=new ArrayList<>();
         float width;
+        int height;
         String description;
     }
     MushafView(Context ctx, Listener listener) {
@@ -191,19 +194,25 @@ final class MushafView extends View {
         int width=MeasureSpec.getSize(w), height=((View)getParent()).getMeasuredHeight();
         if(height<=0) height=MeasureSpec.getSize(h);
         rowHeight=Math.max(1,Math.round(width/count/0.715f*zoom));
-        if(!continuous && fit && height>0) rowHeight=Math.min(rowHeight,height);
+        if(!continuous && fit && height>0) {
+            if(count==1 && zoom==1 && getResources().getConfiguration().smallestScreenWidthDp<600)
+                rowHeight=Math.round(rowHeight*1.45f);
+            rowHeight=Math.min(rowHeight,height);
+        }
         setMeasuredDimension(width,Math.max(height,continuous?rowHeight*((high-low)/count+1):rowHeight));
     }
     private float pageWidth() {return Math.min(getWidth()/(float)count,rowHeight*.715f);}
     private void measureSheet(Sheet sheet,int p,float width) {
-        if(sheet.width==width || width<=0) return;
+        if((sheet.width==width && sheet.height==rowHeight) || width<=0) return;
+        sheet.height=rowHeight;
         sheet.width=width;
-        float row=width*(p<=2?.123f:.082f);
-        float y=width*.70f-row*sheet.lines.size()/2;
+        float row=lineHeight(p);
+        float typeRow=Math.min(row,width*(p<=2?.123f:.082f)*1.06f);
+        float y=rowHeight/2f-row*sheet.lines.size()/2;
         for(Line line:sheet.lines) {
             Token head=line.tokens.get(0);
             int gaps=line.tokens.size()-1;
-            line.fs=row*(head.a<=0?.68f:mode.equals("makkah")?.52f:.59f);
+            line.fs=typeRow*(head.a<=0?.68f:mode.equals("makkah")?.52f:.59f);
             ink.setTypeface(line.face);ink.setTextSize(line.fs);
             float natural=0;
             for(Token t:line.tokens) { t.width=ink.measureText(t.text);natural+=t.width; }
@@ -218,6 +227,9 @@ final class MushafView extends View {
             line.baseline=y+row/2-(ink.ascent()+ink.descent())/2;
             y+=row;
         }
+    }
+    private float lineHeight(int page) {
+        return (rowHeight-pageWidth()*.17f)/(page<=2?10:15);
     }
     private float top() {return continuous?0:Math.max(0,(getHeight()-rowHeight)/2f);}
     private float left(int i) {return getWidth()/2f+(count/2f-1-i)*pageWidth();}
@@ -242,7 +254,7 @@ final class MushafView extends View {
         if(continuous && end<high) for(int i=0;i<count;i++)prepare(end+count+i);
     }
     private void drawSheet(Canvas c,Sheet sheet,int p,float w) {
-        float h=w/.715f;
+        float h=rowHeight;
         ink.setColor(palette.mushafPageBg);
         c.drawRect(0,0,w,h,ink);
         ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(Math.max(1,w*.002f));ink.setColor(0xffb39555);
@@ -273,18 +285,21 @@ final class MushafView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         float x=e.getX(),y=e.getY();
         if(e.getActionMasked()==MotionEvent.ACTION_DOWN) {
-            downX=x;downY=y;
+            singleTouch=true;downX=x;downY=y;
             if(!continuous && getHeight()<=((View)getParent()).getHeight()) getParent().requestDisallowInterceptTouchEvent(true);
             return true;
         }
-        if(e.getActionMasked()!=MotionEvent.ACTION_UP) return true;
+        if(e.getPointerCount()>1 || e.getActionMasked()==MotionEvent.ACTION_CANCEL) singleTouch=false;
+        if(!singleTouch || e.getActionMasked()!=MotionEvent.ACTION_UP) return true;
         float dx=x-downX,dy=y-downY,unit=getResources().getDisplayMetrics().density;
         if(Math.max(Math.abs(dx),Math.abs(dy))>32*unit) {
-            if(!continuous && (vertical?Math.abs(dy)>Math.abs(dx):Math.abs(dx)>Math.abs(dy)))
-                listener.turn((vertical?-dy:dx)>0?1:-1);
+            if(!continuous && Math.abs(dx)>Math.abs(dy)*1.2f) listener.turn(dx>0?1:-1);
+            else if(!continuous && vertical && Math.abs(dy)>Math.abs(dx)*1.2f) listener.turn(dy<0?1:-1);
             return true;
         }
+        if(Math.max(Math.abs(dx),Math.abs(dy))>android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop()) return true;
         performClick();
+        if(listener.interceptTap()) return true;
         for(int i=0;i<count;i++) {
             if(x<left(i)||x>=left(i)+pageWidth()) continue;
             int p=(continuous?low+(int)(y/rowHeight)*count:first)+i;
@@ -294,7 +309,7 @@ final class MushafView extends View {
             for(Line line:sheet.lines) {
                 ink.setTypeface(line.face);ink.setTextSize(line.fs);
                 float center=line.baseline+(ink.ascent()+ink.descent())/2;
-                if(Math.abs(local-center)>pageWidth()*(p<=2?.0615f:.041f)) continue;
+                if(Math.abs(local-center)>lineHeight(p)/2) continue;
                 float tx=(x-left(i)-pageWidth()/2)/line.scale;
                 for(Token t:line.tokens) if(t.a>0 && tx>=t.x && tx<=t.x+t.width) {
                     listener.play(t.n,t.a);return true;
