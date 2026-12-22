@@ -40,6 +40,14 @@ def launch():
     print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
     time.sleep(3)
     assert adb("shell", "pidof", PACKAGE)
+    # A freshly booted AVD can put the launcher over a cold start. Restore
+    # focus only while setting up the test, never during a gesture assertion.
+    if not screen():
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        adb("shell", "wm", "dismiss-keyguard")
+        print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity"))
+        time.sleep(2)
+        assert screen(), adb("shell", "dumpsys", "window", "windows")[-1000:]
 
 
 def installed_version():
@@ -56,7 +64,12 @@ def control(*labels):
     for _ in range(4):
         nodes = screen()
         for node in nodes:
-            if node.get("text") in labels or node.get("content-desc") in labels:
+            label = node.get("text", "")
+            # Oreo appends the current state to a Switch accessibility label.
+            # The checked attribute is tested independently after restarting.
+            if node.get("class") == "android.widget.Switch":
+                label = re.sub(r"\s+(?:ON|OFF)$", "", label)
+            if label in labels or node.get("content-desc") in labels:
                 return node
         time.sleep(.5)
     raise AssertionError((labels, [node.get("text", "")[:60] for node in nodes][:35]))
