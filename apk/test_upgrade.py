@@ -18,15 +18,20 @@ def screen():
 
 
 def find(labels):
-    # On older platform themes the volume/seek sliders can capture a central
-    # swipe. Retry from the padding of the ScrollView and vary the starting row.
-    for x,y in ((520,1480), (18,1700), (1060,1700), (80,1540), (980,1600), (520,1650)):
+    # Derive gesture coordinates from the visible scrolling pane, not the
+    # physical screen. System bars and keyboards can change the viewport.
+    for attempt in range(8):
         nodes = screen()
         for node in nodes:
             if any(s in node.get("text", "") for s in labels):
                 return node
-        if nodes:
-            adb("shell", "input", "swipe", x, y, x, 620, 410)
+        pane = next((n for n in nodes if n.get("class") == "android.widget.ScrollView"
+                     and n.get("scrollable") == "true"), None)
+        if pane is not None:
+            left, top, right, bottom = map(int, re.findall(r"\d+", pane.get("bounds")))
+            x = (left + right) // 2 if attempt % 2 == 0 else left + 20
+            margin = (bottom - top) // 6
+            adb("shell", "input", "swipe", x, bottom-margin, x, top+margin, 410)
         time.sleep(1)
     raise RuntimeError(f"Missing {labels}: {[(n.get('text','')[:100],n.get('bounds')) for n in nodes if n.get('text')]}")
 
